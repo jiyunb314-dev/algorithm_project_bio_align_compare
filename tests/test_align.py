@@ -9,7 +9,9 @@ from functools import lru_cache
 
 from align.common import Counter
 from align.scoring import GAP, sub
-from align.sw import smith_waterman
+from align.fasta_like import fasta_align
+from align.kmer_index import build_index
+from align.sw import banded_sw, smith_waterman
 from seqdata import mutate, random_dna, rng_for, sample_queries
 
 
@@ -61,11 +63,47 @@ class SmithWatermanTest(unittest.TestCase):
         self.assertEqual(smith_waterman("", "ACGT").score, 0)
         self.assertEqual(smith_waterman("AAAA", "CCCC").score, 0)
 
+    def test_full_width_band_equals_full_table(self):
+        rng = random.Random(11)
+        for _ in range(100):
+            q = random_dna(rng.randint(1, 30), rng)
+            r = random_dna(rng.randint(1, 60), rng)
+            full = smith_waterman(q, r)
+            band = banded_sw(q, r, -len(q), len(r))
+            self.assertEqual(band.score, full.score, (q, r))
+
+    def test_narrow_band_never_beats_full_table(self):
+        rng = random.Random(12)
+        for _ in range(100):
+            r = random_dna(200, rng)
+            q = mutate(r[50:110], 0.2, rng)
+            w = rng.randint(0, 8)
+            self.assertLessEqual(banded_sw(q, r, 50 - w, 50 + w).score, smith_waterman(q, r).score)
+
     def test_exact_substring_scores_its_length(self):
         r = "TTTTACGTACGGATCCTTTT"
         hit = smith_waterman("ACGTACGGATCC", r)
         self.assertEqual(hit.score, 12)
         self.assertEqual((hit.r_start, hit.r_end), (4, 16))
+
+
+class FastaLikeTest(unittest.TestCase):
+    def setUp(self):
+        self.ref = random_dna(3000, rng_for("t", "fasta"))
+        self.index = build_index(self.ref, 6)
+
+    def test_exact_query_is_found_with_full_score(self):
+        for s in (0, 1234, 2800):
+            hit = fasta_align(self.ref[s:s + 200], self.ref, self.index, 6)
+            self.assertEqual((hit.score, hit.r_start, hit.r_end), (200, s, s + 200))
+
+    def test_never_beats_smith_waterman(self):
+        for qd in sample_queries(self.ref, 200, 0.3, 10, rng_for("t", "fq")):
+            hit = fasta_align(qd["seq"], self.ref, self.index, 6)
+            self.assertLessEqual(hit.score if hit else 0, smith_waterman(qd["seq"], self.ref).score)
+
+    def test_no_shared_kmer_means_no_hit(self):
+        self.assertIsNone(fasta_align("C" * 200, "A" * 500, build_index("A" * 500, 6), 6))
 
 
 class DataTest(unittest.TestCase):

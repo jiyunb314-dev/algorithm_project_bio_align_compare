@@ -2,12 +2,12 @@
 
 H[i][j] = max(0, H[i-1][j-1] + s(q_i, r_j), H[i-1][j] + GAP, H[i][j-1] + GAP)
 
-표 H와 함께 각 칸이 어디서 왔는지(P)를 저장해 두고, 가장 큰 칸에서부터
-0이 나올 때까지 거꾸로 따라간다.
+표 전체를 채우는 smith_waterman과, FASTA식이 쓰는 띠 정렬 banded_sw가 있다.
+smith_waterman은 각 칸이 어디서 왔는지(P)를 저장해 두고 거꾸로 따라간다.
 """
 
 from .common import Counter, Hit
-from .scoring import GAP, sub
+from .scoring import GAP, MATCH, MISMATCH, sub
 
 STOP, DIAG, UP, LEFT = 0, 1, 2, 3
 
@@ -61,3 +61,75 @@ def _traceback(q, r, P, best, bi, bj):
             ar.append(r[j - 1])
             j -= 1
     return Hit(best, i, bi, j, bj, "".join(reversed(aq)), "".join(reversed(ar)))
+
+
+def banded_sw(q, r, dlo, dhi, counter=None):
+    """대각선 d = j - i 가 [dlo, dhi] 안인 칸만 채우는 지역 정렬.
+
+    행마다 띠 안의 칸만 저장한다. 같은 대각선이 같은 열 번호(idx)에 오도록
+    맞춰 두면 이웃 칸은 위 행의 idx(대각), idx+1(위), 같은 행의 idx-1(왼쪽)이다.
+    띠 밖의 칸은 0으로 본다. 지역 정렬은 어디서든 새로 시작할 수 있으므로
+    0으로 두어도 띠 안에서 얻을 수 있는 정렬만 만든다.
+    """
+    m, n = len(q), len(r)
+    if counter is None:
+        counter = Counter()
+    width = dhi - dlo + 1
+    if m == 0 or n == 0 or width <= 0:
+        return Hit(0, 0, 0, 0, 0)
+
+    rows = [[0] * (width + 1)]
+    best, bi, bidx = 0, 0, 0
+    cells = 0
+    for i in range(1, m + 1):
+        qi = q[i - 1]
+        prev = rows[i - 1]
+        cur = [0] * (width + 1)
+        # 이 행에서 띠가 덮는 참조 열 j의 범위 (1 ≤ j ≤ n)
+        j_lo = max(1, i + dlo)
+        j_hi = min(n, i + dhi)
+        left = 0
+        for j in range(j_lo, j_hi + 1):
+            idx = j - i - dlo
+            d = prev[idx] + (MATCH if r[j - 1] == qi else MISMATCH)
+            u = prev[idx + 1] + GAP
+            h = d if d > u else u
+            lft = left + GAP
+            if lft > h:
+                h = lft
+            if h < 0:
+                h = 0
+            cur[idx] = h
+            left = h
+            if h > best:
+                best, bi, bidx = h, i, idx
+        if j_hi >= j_lo:
+            cells += j_hi - j_lo + 1
+        rows.append(cur)
+    counter.dp_cells += cells
+
+    if best == 0:
+        return Hit(0, 0, 0, 0, 0)
+    return _traceback_band(q, r, rows, dlo, bi, bidx)
+
+
+def _traceback_band(q, r, rows, dlo, bi, bidx):
+    i, idx = bi, bidx
+    bj = bi + dlo + bidx
+    j = bj
+    aq, ar = [], []
+    while i > 0 and j > 0 and rows[i][idx] > 0:
+        h = rows[i][idx]
+        if h == rows[i - 1][idx] + sub(q[i - 1], r[j - 1]):
+            aq.append(q[i - 1])
+            ar.append(r[j - 1])
+            i, j = i - 1, j - 1
+        elif h == rows[i - 1][idx + 1] + GAP:
+            aq.append(q[i - 1])
+            ar.append("-")
+            i, idx = i - 1, idx + 1
+        else:
+            aq.append("-")
+            ar.append(r[j - 1])
+            j, idx = j - 1, idx - 1
+    return Hit(rows[bi][bidx], i, bi, j, bj, "".join(reversed(aq)), "".join(reversed(ar)))
