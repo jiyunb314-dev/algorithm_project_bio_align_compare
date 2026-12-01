@@ -1,0 +1,30 @@
+"""정렬 결과와 작업량 카운터.
+
+세 방식은 모두 같은 Hit을 돌려주고 같은 Counter에 작업량을 쌓는다.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass
+class Hit:
+    score: int
+    q_start: int  # 질의에서 정렬이 시작하는 위치 (0부터, 포함)
+    q_end: int    # 끝 위치 (포함하지 않음)
+    r_start: int  # 참조에서의 시작 위치
+    r_end: int
+    aq: str = ""  # 정렬된 질의 (갭은 '-')
+    ar: str = ""  # 정렬된 참조
+
+
+@dataclass
+class Counter:
+    """실행 시간과 달리 컴퓨터가 바뀌어도 같은 값이 나오는 작업량."""
+
+    dp_cells: int = 0      # 채운 DP 칸 수
+    kmer_lookups: int = 0  # 해시 테이블 조회 횟수
+    seed_hits: int = 0     # 조회로 얻은 (질의 위치, 참조 위치) 쌍의 수
+    candidates: int = 0    # 마지막에 다시 정렬한 후보 구간 수
+
+    def work(self):
+        return self.dp_cells + self.kmer_lookups + self.seed_hits
