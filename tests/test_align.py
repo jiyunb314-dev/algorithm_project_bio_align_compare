@@ -5,10 +5,37 @@
 
 import random
 import unittest
+from functools import lru_cache
 
 from align.common import Counter
+from align.scoring import GAP, sub
 from align.sw import smith_waterman
 from seqdata import mutate, random_dna, rng_for, sample_queries
+
+
+def brute_local_score(q, r):
+    """지역 정렬의 정의 그대로: 모든 부분 문자열 쌍의 전역 정렬 점수 중 최댓값.
+
+    SW와는 다른 방식(재귀 + 메모)이라 SW 구현의 독립적인 기준이 된다.
+    """
+    best = 0
+    for a in range(len(q) + 1):
+        for b in range(a, len(q) + 1):
+            for c in range(len(r) + 1):
+                for d in range(c, len(r) + 1):
+                    best = max(best, _global(q[a:b], r[c:d]))
+    return best
+
+
+@lru_cache(maxsize=None)
+def _global(x, y):
+    if not x:
+        return GAP * len(y)
+    if not y:
+        return GAP * len(x)
+    return max(_global(x[1:], y[1:]) + sub(x[0], y[0]),
+               _global(x[1:], y) + GAP,
+               _global(x, y[1:]) + GAP)
 
 
 class SmithWatermanTest(unittest.TestCase):
@@ -17,6 +44,13 @@ class SmithWatermanTest(unittest.TestCase):
         self.assertEqual(hit.score, 4)
         self.assertEqual((hit.aq, hit.ar), ("ACGTTG", "ACGATG"))
         self.assertEqual((hit.r_start, hit.r_end), (1, 7))
+
+    def test_matches_brute_force_on_tiny_inputs(self):
+        rng = random.Random(7)
+        for _ in range(300):
+            q = random_dna(rng.randint(0, 6), rng)
+            r = random_dna(rng.randint(0, 6), rng)
+            self.assertEqual(smith_waterman(q, r).score, brute_local_score(q, r), (q, r))
 
     def test_counts_every_cell(self):
         c = Counter()
