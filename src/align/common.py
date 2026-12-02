@@ -21,10 +21,13 @@ class Hit:
 class Counter:
     """실행 시간과 달리 컴퓨터가 바뀌어도 같은 값이 나오는 작업량."""
 
-    dp_cells: int = 0      # 채운 DP 칸 수
-    kmer_lookups: int = 0  # 해시 테이블 조회 횟수
+    dp_cells: int = 0      # 채운 DP 칸 수 (전체·띠·창 정렬 모두)
+    kmer_lookups: int = 0  # 해시 테이블 조회 횟수 (질의의 k-mer 수)
     seed_hits: int = 0     # 조회로 얻은 (질의 위치, 참조 위치) 쌍의 수
+    extensions: int = 0    # X-drop 확장 횟수 (BLAST식)
+    ext_steps: int = 0     # 확장하며 비교한 염기 수
     candidates: int = 0    # 마지막에 다시 정렬한 후보 구간 수
 
     def work(self):
-        return self.dp_cells + self.kmer_lookups + self.seed_hits
+        """한 단위로 합친 총 작업량 (DP 칸 + 조회 + 씨앗 + 확장 비교)."""
+        return self.dp_cells + self.kmer_lookups + self.seed_hits + self.ext_steps
