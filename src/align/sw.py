@@ -133,3 +133,12 @@ def _traceback_band(q, r, rows, dlo, bi, bidx):
             ar.append(r[j - 1])
             j, idx = j - 1, idx - 1
     return Hit(rows[bi][bidx], i, bi, j, bj, "".join(reversed(aq)), "".join(reversed(ar)))
+
+
+def sw_window(q, r, lo, hi, counter=None):
+    """참조의 r[lo:hi] 구간에서만 Smith-Waterman을 하고 좌표를 원래대로 돌린다."""
+    lo, hi = max(0, lo), min(len(r), hi)
+    hit = smith_waterman(q, r[lo:hi], counter)
+    hit.r_start += lo
+    hit.r_end += lo
+    return hit
