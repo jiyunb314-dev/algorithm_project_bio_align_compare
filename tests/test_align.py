@@ -7,6 +7,7 @@ import random
 import unittest
 from functools import lru_cache
 
+from align.blast_like import _extend, blast_align
 from align.common import Counter
 from align.scoring import GAP, sub
 from align.fasta_like import fasta_align
@@ -104,6 +105,34 @@ class FastaLikeTest(unittest.TestCase):
 
     def test_no_shared_kmer_means_no_hit(self):
         self.assertIsNone(fasta_align("C" * 200, "A" * 500, build_index("A" * 500, 6), 6))
+
+
+class BlastLikeTest(unittest.TestCase):
+    def setUp(self):
+        self.ref = random_dna(3000, rng_for("t", "blast"))
+        self.index = build_index(self.ref, 11)
+
+    def test_extension_stops_after_xdrop(self):
+        # 씨앗 뒤로 일치 5개, 그다음 불일치가 이어진다
+        r = "ACGTACGTACG" + "TTTTT" + "AAAAAAAA"
+        q = "ACGTACGTACG" + "TTTTT" + "CCCCCCCC"
+        c = Counter()
+        score, qs, qe = _extend(q, r, 0, 0, 11, xdrop=3, counter=c)
+        self.assertEqual((score, qs, qe), (16, 0, 16))
+        self.assertEqual(c.ext_steps, 5 + 4)  # 일치 5 + 불일치 4번째에서 멈춤
+
+    def test_exact_query_is_found_with_full_score(self):
+        for s in (0, 1234, 2800):
+            hit = blast_align(self.ref[s:s + 200], self.ref, self.index, 11)
+            self.assertEqual((hit.score, hit.r_start, hit.r_end), (200, s, s + 200))
+
+    def test_never_beats_smith_waterman(self):
+        for qd in sample_queries(self.ref, 200, 0.3, 10, rng_for("t", "bq")):
+            hit = blast_align(qd["seq"], self.ref, self.index, 11)
+            self.assertLessEqual(hit.score if hit else 0, smith_waterman(qd["seq"], self.ref).score)
+
+    def test_no_shared_kmer_means_no_hit(self):
+        self.assertIsNone(blast_align("C" * 200, "A" * 500, build_index("A" * 500, 11), 11))
 
 
 class DataTest(unittest.TestCase):
