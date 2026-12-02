@@ -1,17 +1,17 @@
-"""정렬 방식의 정확성 검사. 표준 모듈(unittest)만 쓴다.
+"""세 정렬 방식의 정확성 검사. 표준 모듈(unittest)만 쓴다.
 
     make test   (= PYTHONPATH=src python3 -m unittest discover -s tests -v)
+
+검사는 METHODS 표를 훑는다. 방식을 하나 더 넣으면 같은 검사를 받는다.
 """
 
 import random
 import unittest
 from functools import lru_cache
 
-from align.blast_like import _extend, blast_align
-from align.common import Counter
-from align.scoring import GAP, sub
-from align.fasta_like import fasta_align
-from align.kmer_index import build_index
+from align import METHODS, Counter, build_index, index_k, run
+from align.blast_like import _extend
+from align.scoring import GAP, score_alignment, sub
 from align.sw import banded_sw, smith_waterman
 from seqdata import mutate, random_dna, rng_for, sample_queries
 
@@ -39,6 +39,12 @@ def _global(x, y):
     return max(_global(x[1:], y[1:]) + sub(x[0], y[0]),
                _global(x[1:], y) + GAP,
                _global(x, y[1:]) + GAP)
+
+
+def overlap_frac(hit, start, end):
+    if hit is None:
+        return 0.0
+    return max(0, min(hit.r_end, end) - max(hit.r_start, start)) / (end - start)
 
 
 class SmithWatermanTest(unittest.TestCase):
@@ -81,37 +87,53 @@ class SmithWatermanTest(unittest.TestCase):
             w = rng.randint(0, 8)
             self.assertLessEqual(banded_sw(q, r, 50 - w, 50 + w).score, smith_waterman(q, r).score)
 
-    def test_exact_substring_scores_its_length(self):
-        r = "TTTTACGTACGGATCCTTTT"
-        hit = smith_waterman("ACGTACGGATCC", r)
-        self.assertEqual(hit.score, 12)
-        self.assertEqual((hit.r_start, hit.r_end), (4, 16))
 
+class AllMethodsTest(unittest.TestCase):
+    """METHODS 표의 모든 방식에 같은 검사를 한다."""
 
-class FastaLikeTest(unittest.TestCase):
     def setUp(self):
-        self.ref = random_dna(3000, rng_for("t", "fasta"))
-        self.index = build_index(self.ref, 6)
+        self.rng = rng_for("tests", "all-methods")
+        self.ref = random_dna(3000, self.rng)
+        self.index = {k: build_index(self.ref, k) for k in {index_k(m) for m in METHODS} if k}
+
+    def _run(self, method, q):
+        k = index_k(method)
+        return run(method, q, self.ref, index=self.index.get(k))
 
     def test_exact_query_is_found_with_full_score(self):
         for s in (0, 1234, 2800):
-            hit = fasta_align(self.ref[s:s + 200], self.ref, self.index, 6)
-            self.assertEqual((hit.score, hit.r_start, hit.r_end), (200, s, s + 200))
+            q = self.ref[s:s + 200]
+            for method in METHODS:
+                hit = self._run(method, q)
+                self.assertEqual(hit.score, 200, method)
+                self.assertEqual((hit.r_start, hit.r_end), (s, s + 200), method)
 
-    def test_never_beats_smith_waterman(self):
-        for qd in sample_queries(self.ref, 200, 0.3, 10, rng_for("t", "fq")):
-            hit = fasta_align(qd["seq"], self.ref, self.index, 6)
-            self.assertLessEqual(hit.score if hit else 0, smith_waterman(qd["seq"], self.ref).score)
+    def test_reported_score_matches_rescored_alignment(self):
+        for qd in sample_queries(self.ref, 200, 0.15, 10, self.rng):
+            for method in METHODS:
+                hit = self._run(method, qd["seq"])
+                if hit is None:
+                    continue
+                self.assertEqual(score_alignment(hit.aq, hit.ar), hit.score, method)
+                self.assertEqual(hit.aq.replace("-", ""), qd["seq"][hit.q_start:hit.q_end], method)
+                self.assertEqual(hit.ar.replace("-", ""), self.ref[hit.r_start:hit.r_end], method)
 
-    def test_no_shared_kmer_means_no_hit(self):
-        self.assertIsNone(fasta_align("C" * 200, "A" * 500, build_index("A" * 500, 6), 6))
+    def test_heuristics_never_beat_smith_waterman(self):
+        for qd in sample_queries(self.ref, 200, 0.3, 10, self.rng):
+            best = smith_waterman(qd["seq"], self.ref).score
+            for method in METHODS:
+                hit = self._run(method, qd["seq"])
+                score = hit.score if hit else 0
+                self.assertLessEqual(score, best, method)
+
+    def test_low_mutation_queries_are_found(self):
+        for qd in sample_queries(self.ref, 200, 0.05, 10, self.rng):
+            for method in METHODS:
+                hit = self._run(method, qd["seq"])
+                self.assertGreaterEqual(overlap_frac(hit, qd["start"], qd["end"]), 0.5, method)
 
 
-class BlastLikeTest(unittest.TestCase):
-    def setUp(self):
-        self.ref = random_dna(3000, rng_for("t", "blast"))
-        self.index = build_index(self.ref, 11)
-
+class BlastExtensionTest(unittest.TestCase):
     def test_extension_stops_after_xdrop(self):
         # 씨앗 뒤로 일치 5개, 그다음 불일치가 이어진다
         r = "ACGTACGTACG" + "TTTTT" + "AAAAAAAA"
@@ -121,18 +143,11 @@ class BlastLikeTest(unittest.TestCase):
         self.assertEqual((score, qs, qe), (16, 0, 16))
         self.assertEqual(c.ext_steps, 5 + 4)  # 일치 5 + 불일치 4번째에서 멈춤
 
-    def test_exact_query_is_found_with_full_score(self):
-        for s in (0, 1234, 2800):
-            hit = blast_align(self.ref[s:s + 200], self.ref, self.index, 11)
-            self.assertEqual((hit.score, hit.r_start, hit.r_end), (200, s, s + 200))
-
-    def test_never_beats_smith_waterman(self):
-        for qd in sample_queries(self.ref, 200, 0.3, 10, rng_for("t", "bq")):
-            hit = blast_align(qd["seq"], self.ref, self.index, 11)
-            self.assertLessEqual(hit.score if hit else 0, smith_waterman(qd["seq"], self.ref).score)
-
-    def test_no_shared_kmer_means_no_hit(self):
-        self.assertIsNone(blast_align("C" * 200, "A" * 500, build_index("A" * 500, 11), 11))
+    def test_no_seed_means_no_hit(self):
+        r = "A" * 500
+        q = "C" * 200
+        self.assertIsNone(run("blast", q, r))
+        self.assertIsNone(run("fasta", q, r))
 
 
 class DataTest(unittest.TestCase):
@@ -152,12 +167,6 @@ class DataTest(unittest.TestCase):
         a = sample_queries(ref, 200, 0.1, 5, rng_for("t", "q"))
         b = sample_queries(ref, 200, 0.1, 5, rng_for("t", "q"))
         self.assertEqual(a, b)
-
-    def test_unmutated_query_is_found_at_its_source(self):
-        ref = random_dna(2000, rng_for("t", "ref2"))
-        for qd in sample_queries(ref, 200, 0.0, 3, rng_for("t", "q2")):
-            hit = smith_waterman(qd["seq"], ref)
-            self.assertEqual((hit.score, hit.r_start, hit.r_end), (200, qd["start"], qd["end"]))
 
 
 if __name__ == "__main__":
