@@ -8,6 +8,12 @@
       "command": "make test",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": []
+    },
+    {
+      "label": "make demo",
+      "type": "shell",
+      "command": "make demo",
+      "problemMatcher": []
     }
   ]
 }
