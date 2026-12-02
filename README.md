@@ -19,4 +19,8 @@ GitHub Codespaces에서 저장소를 열면 터미널이 곧 실습 컨테이너
 
 ```sh
 make test      # 유닛 테스트
+make demo      # 세 방식으로 질의 하나를 정렬해 결과와 작업량을 나란히 보여 준다
 ```
+
+참조 길이나 변이율을 바꿔 보려면 `PYTHONPATH=src python3 tools/demo.py --n 20000 --p 0.2`처럼
+실행한다.
