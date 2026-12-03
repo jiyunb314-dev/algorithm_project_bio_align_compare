@@ -1,0 +1,69 @@
+"""실험. 결과는 results/<실험>.csv 에 한 줄 = 질의 하나로 남긴다.
+
+    PYTHONPATH=src python3 bench/experiments.py e1            # 원하는 실험만
+    PYTHONPATH=src python3 bench/experiments.py all           # 전부
+    PYTHONPATH=src python3 bench/experiments.py all --quick   # 작은 크기로 빠르게
+
+공통: 질의 길이 m = 200, 점수 +1/-1/-2, 치환 p와 삽입·삭제 각 p/10.
+"""
+
+import argparse
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(__file__))
+
+from harness import Runner, attach_timing, write_csv, write_env  # noqa: E402
+from seqdata import random_dna, rng_for, sample_queries  # noqa: E402
+
+M = 200
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+RESULTS = os.path.join(ROOT, "results")
+
+BASE_VARIANTS = [("sw", "sw", {}), ("fasta", "fasta", {}), ("blast", "blast", {})]
+
+
+def log(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def e1_length(quick):
+    """E1 참조 길이 n. 작은 n(200~700)은 휴리스틱의 고정비가 SW보다 큰지 보려고 넣었다."""
+    ns = [200, 500, 1000, 5000] if quick else \
+        [200, 300, 500, 700, 1000, 2000, 5000, 10000, 20000, 50000, 100000]
+    nq, tq = (5, 3) if quick else (50, 10)
+    rows = []
+    for n in ns:
+        rng = rng_for("e1", n)
+        ref = random_dna(n, rng)
+        queries = sample_queries(ref, M, 0.1, nq, rng)
+        r = Runner(ref, queries, BASE_VARIANTS)
+        acc = r.accuracy_rows({"exp": "e1", "n": n, "p": 0.1})
+        reps = 3 if n >= 50000 else 5
+        rows += attach_timing(acc, r.timing(tq, reps))
+        log(f"e1 n={n} done")
+    return rows
+
+
+EXPERIMENTS = {"e1": e1_length}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("names", nargs="+", help="실험 이름 또는 all: " + " ".join(EXPERIMENTS))
+    ap.add_argument("--quick", action="store_true", help="작은 크기로 빠르게 확인")
+    ap.add_argument("--out", default=RESULTS)
+    args = ap.parse_args()
+    names = list(EXPERIMENTS) if "all" in args.names else args.names
+    os.makedirs(args.out, exist_ok=True)
+    for name in names:
+        t0 = time.time()
+        rows = EXPERIMENTS[name](args.quick)
+        write_csv(os.path.join(args.out, f"{name}.csv"), rows)
+        write_env(os.path.join(args.out, f"{name}.env.json"))
+        log(f"{name}: {len(rows)} rows, {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()
