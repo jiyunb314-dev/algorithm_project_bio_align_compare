@@ -5,6 +5,8 @@
 검사는 METHODS 표를 훑는다. 방식을 하나 더 넣으면 같은 검사를 받는다.
 """
 
+import itertools
+import math
 import random
 import unittest
 from functools import lru_cache
@@ -14,6 +16,7 @@ from align.blast_like import _extend
 from align.scoring import GAP, score_alignment, sub
 from align.sw import banded_sw, smith_waterman
 from seqdata import mutate, random_dna, rng_for, sample_queries
+from theory import ka_lambda, random_hits, seed_prob
 
 
 def brute_local_score(q, r):
@@ -150,7 +153,7 @@ class BlastExtensionTest(unittest.TestCase):
         self.assertIsNone(run("fasta", q, r))
 
 
-class DataTest(unittest.TestCase):
+class DataAndTheoryTest(unittest.TestCase):
     def test_mutate_without_mutation_is_identity(self):
         rng = random.Random(1)
         s = random_dna(500, rng)
@@ -167,6 +170,26 @@ class DataTest(unittest.TestCase):
         a = sample_queries(ref, 200, 0.1, 5, rng_for("t", "q"))
         b = sample_queries(ref, 200, 0.1, 5, rng_for("t", "q"))
         self.assertEqual(a, b)
+
+    def test_seed_prob_matches_enumeration(self):
+        for L, k, q in [(6, 3, 0.7), (8, 2, 0.5), (7, 4, 0.9)]:
+            exact = 0.0
+            for bits in itertools.product((0, 1), repeat=L):
+                run_len = best = 0
+                for b in bits:
+                    run_len = run_len + 1 if b else 0
+                    best = max(best, run_len)
+                if best >= k:
+                    exact += math.prod(q if b else 1 - q for b in bits)
+            self.assertAlmostEqual(seed_prob(L, k, q), exact, places=12)
+
+    def test_seed_prob_matches_midterm_numbers(self):
+        self.assertAlmostEqual(seed_prob(200, 11, 0.7), 0.706, places=3)
+        self.assertAlmostEqual(seed_prob(200, 11, 0.6), 0.246, places=3)
+
+    def test_random_hits_and_lambda(self):
+        self.assertAlmostEqual(random_hits(200, 10000, 8), 29.4, places=1)
+        self.assertAlmostEqual(ka_lambda(), math.log(3), places=9)
 
 
 if __name__ == "__main__":
