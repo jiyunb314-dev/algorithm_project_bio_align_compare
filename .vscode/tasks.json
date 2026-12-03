@@ -14,6 +14,12 @@
       "type": "shell",
       "command": "make demo",
       "problemMatcher": []
+    },
+    {
+      "label": "make quick",
+      "type": "shell",
+      "command": "make quick",
+      "problemMatcher": []
     }
   ]
 }
