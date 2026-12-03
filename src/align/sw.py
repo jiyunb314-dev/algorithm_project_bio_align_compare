@@ -3,13 +3,14 @@
 H[i][j] = max(0, H[i-1][j-1] + s(q_i, r_j), H[i-1][j] + GAP, H[i][j-1] + GAP)
 
 표 전체를 채우는 smith_waterman과, FASTA식이 쓰는 띠 정렬 banded_sw가 있다.
-smith_waterman은 각 칸이 어디서 왔는지(P)를 저장해 두고 거꾸로 따라간다.
+역추적 포인터는 따로 저장하지 않고, 저장해 둔 H 값에서 어느 칸에서 왔는지
+다시 계산한다. 포인터 표를 두면 메모리가 두 배가 된다.
 """
+
+from itertools import islice
 
 from .common import Counter, Hit
 from .scoring import GAP, MATCH, MISMATCH, sub
-
-STOP, DIAG, UP, LEFT = 0, 1, 2, 3
 
 
 def smith_waterman(q, r, counter=None):
@@ -18,41 +19,50 @@ def smith_waterman(q, r, counter=None):
     if counter is None:
         counter = Counter()
     counter.dp_cells += m * n
+    if m == 0 or n == 0:
+        return Hit(0, 0, 0, 0, 0)
 
-    H = [[0] * (n + 1) for _ in range(m + 1)]
-    P = [[STOP] * (n + 1) for _ in range(m + 1)]
+    rows = [[0] * (n + 1)]
     best, bi, bj = 0, 0, 0
     for i in range(1, m + 1):
-        for j in range(1, n + 1):
-            d = H[i - 1][j - 1] + sub(q[i - 1], r[j - 1])
-            u = H[i - 1][j] + GAP
-            left = H[i][j - 1] + GAP
-            h, p = 0, STOP
-            if d > h:
-                h, p = d, DIAG
-            if u > h:
-                h, p = u, UP
+        qi = q[i - 1]
+        prev = rows[i - 1]
+        cur = [0]
+        append = cur.append
+        left = 0
+        # zip으로 prev[j-1], prev[j]를 함께 꺼내 인덱스 계산을 줄였다.
+        for rj, diag, up in zip(r, prev, islice(prev, 1, None)):
+            h = diag + MATCH if rj == qi else diag + MISMATCH
+            up += GAP
+            if up > h:
+                h = up
+            left += GAP
             if left > h:
-                h, p = left, LEFT
-            H[i][j] = h
-            P[i][j] = p
-            if h > best:
-                best, bi, bj = h, i, j
+                h = left
+            if h < 0:
+                h = 0
+            append(h)
+            left = h
+        rows.append(cur)
+        row_best = max(cur)
+        if row_best > best:
+            best, bi, bj = row_best, i, cur.index(row_best)
 
     if best == 0:
         return Hit(0, 0, 0, 0, 0)
-    return _traceback(q, r, P, best, bi, bj)
+    return _traceback_full(q, r, rows, bi, bj)
 
 
-def _traceback(q, r, P, best, bi, bj):
+def _traceback_full(q, r, rows, bi, bj):
     i, j = bi, bj
     aq, ar = [], []
-    while P[i][j] != STOP:
-        if P[i][j] == DIAG:
+    while i > 0 and j > 0 and rows[i][j] > 0:
+        h = rows[i][j]
+        if h == rows[i - 1][j - 1] + sub(q[i - 1], r[j - 1]):
             aq.append(q[i - 1])
             ar.append(r[j - 1])
             i, j = i - 1, j - 1
-        elif P[i][j] == UP:
+        elif h == rows[i - 1][j] + GAP:
             aq.append(q[i - 1])
             ar.append("-")
             i -= 1
@@ -60,7 +70,7 @@ def _traceback(q, r, P, best, bi, bj):
             aq.append("-")
             ar.append(r[j - 1])
             j -= 1
-    return Hit(best, i, bi, j, bj, "".join(reversed(aq)), "".join(reversed(ar)))
+    return Hit(rows[bi][bj], i, bi, j, bj, "".join(reversed(aq)), "".join(reversed(ar)))
 
 
 def banded_sw(q, r, dlo, dhi, counter=None):
