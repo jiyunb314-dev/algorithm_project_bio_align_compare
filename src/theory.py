@@ -1,7 +1,11 @@
 """실험 전에 계산할 수 있는 이론값. 측정과 나란히 놓고 비교한다.
 
 - seed_prob: 길이 L에서 연속 k개 일치가 한 번이라도 나올 확률 (치환만 고려, 정확한 DP)
+- random_hits: 무작위 서열에서 우연히 같은 k-mer가 나오는 쌍의 기대 개수
+- ka_lambda: Karlin-Altschul λ. 무작위 최고 지역 점수는 약 ln(mn)/λ 근처에 모인다
 """
+
+import math
 
 
 def seed_prob(L, k, q):
@@ -23,3 +27,37 @@ def seed_prob(L, k, q):
                 nxt[run_len + 1] += pr * q
         dp = nxt
     return 1.0 - sum(dp)
+
+
+def random_hits(m, n, k):
+    """서로 무관한 무작위 DNA 두 개 (길이 m, n) 사이에서 같은 k-mer 쌍의 기대 개수."""
+    return max(0, m - k + 1) * max(0, n - k + 1) / 4 ** k
+
+
+def ka_lambda(match=1, mismatch=-1, p_match=0.25, lo=1e-6, hi=10.0):
+    """sum p_i p_j exp(λ s_ij) = 1 의 양의 해 (갭 없는 점수 기준). 이분법으로 푼다.
+
+    +1/-1, 균일 염기이면 0.25 e^λ + 0.75 e^-λ = 1 → λ = ln 3.
+    """
+    def f(lam):
+        return p_match * math.exp(lam * match) + (1 - p_match) * math.exp(lam * mismatch) - 1
+
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if f(mid) > 0:
+            hi = mid
+        else:
+            lo = mid
+    return (lo + hi) / 2
+
+
+def noise_floor(m, n, lam=None):
+    """무작위 질의의 최고 지역 점수 근사 ln(mn)/λ (상수 K는 빼고 주된 항만)."""
+    if lam is None:
+        lam = ka_lambda()
+    return math.log(m * n) / lam
+
+
+def expected_path_score(m, p, indel_ratio=0.1, gap=-2):
+    """정답 경로를 그대로 따라간 정렬의 기대 점수 (대략). 치환 m(1-2p) + 갭 2·m·p·ratio·gap."""
+    return m * (1 - 2 * p) + 2 * m * p * indel_ratio * gap
