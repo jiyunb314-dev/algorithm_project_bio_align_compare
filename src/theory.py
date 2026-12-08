@@ -37,6 +37,28 @@ def seed_prob_indel(L, k, p, indel_ratio=0.1):
     return seed_prob(L, k, (1 - p) * (1 - 2 * indel_ratio * p))
 
 
+def random_hsp_tail(t, k=11):
+    """무관한 위치에서 생긴 씨앗을 갭 없이 늘렸을 때 점수가 t 이상일 확률.
+
+    한쪽으로 늘릴 때 점수는 +1(확률 1/4), -1(3/4)씩 움직여 최고점이 a 이상 오를 확률이 (1/3)^a 이다.
+    BLAST식은 같은 대각선의 연속 일치 중 맨 왼쪽 씨앗만 늘리므로 왼쪽 첫 칸은 반드시 불일치이고,
+    그래서 왼쪽은 (1/3)^(a+1), 오른쪽은 (1/3)^a 이다. 둘을 합치면
+    P(점수 = k + s) = (16 + 4s)/27 · (1/3)^s.
+    """
+    x = t - k
+    if x <= 0:
+        return 1.0
+    return 1.0 - sum((16 + 4 * s) / 27 * 3.0 ** -s for s in range(x))
+
+
+def random_hsps(m, n, k, t=0):
+    """질의 하나에서 우연히 생기는 HSP 중 점수가 t 이상인 것의 기대 개수.
+
+    연속 일치 하나는 HSP 하나가 되고, 그 시작은 바로 앞이 불일치여야 하므로 random_hits에 3/4를 곱한다.
+    """
+    return random_hits(m, n, k) * 0.75 * random_hsp_tail(t, k)
+
+
 def random_hits(m, n, k):
     """서로 무관한 무작위 DNA 두 개 (길이 m, n) 사이에서 같은 k-mer 쌍의 기대 개수."""
     return max(0, m - k + 1) * max(0, n - k + 1) / 4 ** k
