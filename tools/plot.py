@@ -24,7 +24,7 @@ import numpy as np  # noqa: E402
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from theory import ka_lambda, noise_floor, seed_prob, seed_prob_indel  # noqa: E402
+from theory import ka_lambda, noise_floor, random_hsps, seed_prob, seed_prob_indel  # noqa: E402
 
 RES = os.path.join(ROOT, "results")
 FIG = os.path.join(ROOT, "figures")
@@ -529,6 +529,54 @@ def fig_e5():
         note("")
 
 
+# ---------------------------------------------------------------- E6
+def fig_e6():
+    rows = load("e6")
+    if not rows:
+        return
+    ns = sorted({int(r["n"]) for r in rows})
+    ps = sorted({float(r["p"]) for r in rows})
+    ts = sorted({int(r["min_hsp"]) for r in rows})
+    xs = range(len(ts))
+    labels = ["off" if t == 0 else str(t) for t in ts]
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 2.9))
+    note("## E6 BLAST식 HSP 점수 임계값 (min_hsp)")
+    for n, color in zip(ns, ("#9aa7b8", "#2b6cb0")):
+        rs = [r for r in rows if int(r["n"]) == n and float(r["p"]) == ps[0]]
+        cand = [statistics.mean(num(r["candidates"]) for r in rs if int(r["min_hsp"]) == t) for t in ts]
+        tm = [statistics.median(num(r["time_ms"]) for r in rs if int(r["min_hsp"]) == t and r["time_ms"] != "")
+              for t in ts]
+        # 정답 HSP 1개 + 우연한 HSP(포아송, 많아야 top-1 = 2개)
+        lam = [random_hsps(200, n, 11, t) for t in ts]
+        pred = [1 + sum(min(2, j) * math.exp(-x) * x ** j / math.factorial(j) for j in range(30)) for x in lam]
+        axes[0].plot(xs, cand, marker="o", color=color, label=f"n = {n:,}")
+        axes[0].plot(xs, pred, ls=":", color=color, label=f"theory, n = {n:,}")
+        axes[1].plot(xs, tm, marker="o", color=color, label=f"n = {n:,}")
+        for t, c, pr, x in zip(ts, cand, pred, tm):
+            note(f"- n={n} p={ps[0]} T={t}: 창 정렬 후보 {c:.2f} (이론 {pr:.2f}), 시간 {x:.2f}ms")
+    big = ns[-1]
+    for p, ls in zip(ps, ("-", "--", ":")):
+        rs = [r for r in rows if int(r["n"]) == big and float(r["p"]) == p]
+        det = [sum(int(r["success"]) for r in rs if int(r["min_hsp"]) == t) /
+               sum(1 for r in rs if int(r["min_hsp"]) == t) for t in ts]
+        axes[2].plot(xs, det, marker="o", ls=ls, color="#2b6cb0", label=f"p = {p}")
+        note(f"- n={big} p={p} 검출률: " + ", ".join(f"T={t} {d:.2f}" for t, d in zip(ts, det)))
+    axes[0].set_ylabel("windows aligned per query (mean)")
+    axes[0].set_title("Fewer chance HSPs ...")
+    axes[1].set_ylabel("time per query, median (ms)")
+    axes[1].set_title("... so n = 100,000 costs like 10,000")
+    axes[2].set_ylabel(f"detection rate (n = {big:,})")
+    axes[2].set_ylim(0, 1.05)
+    axes[2].set_title("Detection barely changes")
+    for ax in axes:
+        ax.set_xticks(list(xs))
+        ax.set_xticklabels(labels)
+        ax.set_xlabel("HSP score threshold T")
+        ax.legend(fontsize=7)
+    save(fig, "e6_hsp_threshold")
+    note("")
+
+
 def fig_mem():
     rows = load("mem")
     if not rows:
@@ -562,7 +610,8 @@ def main():
     ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
     args = ap.parse_args()
     RES, FIG = args.results, args.figures
-    for fn in (fig_e1, fig_e2, e2b_summary, fig_e3, fig_e4, table_e4d, fig_e5, e5_more_summary, fig_mem):
+    for fn in (fig_e1, fig_e2, e2b_summary, fig_e3, fig_e4, table_e4d, fig_e5, e5_more_summary, fig_e6,
+               fig_mem):
         fn()
     with open(os.path.join(RES, "summary.md"), "w") as f:
         f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")
