@@ -47,6 +47,38 @@ def e1_length(quick):
     return rows
 
 
+def e2_mutation(quick):
+    """E2 변이율 p. 검출률 곡선이 주인공이라 질의를 100개로 늘렸다."""
+    ps = [0.0, 0.2, 0.4] if quick else [round(0.05 * i, 2) for i in range(11)]
+    n = 2000 if quick else 10000
+    nq, tq = (5, 2) if quick else (100, 10)
+    rng = rng_for("e2", "ref")
+    ref = random_dna(n, rng)
+    rows = []
+    for p in ps:
+        queries = sample_queries(ref, M, p, nq, rng_for("e2", p))
+        r = Runner(ref, queries, BASE_VARIANTS)
+        acc = r.accuracy_rows({"exp": "e2", "n": n, "p": p})
+        rows += attach_timing(acc, r.timing(tq, 3))
+        log(f"e2 p={p} done")
+    return rows
+
+
+def noise_floor(quick):
+    """참조와 무관한 무작위 질의의 SW 최고점. 이론 ln(mn)/λ 와 비교한다."""
+    ns = [1000, 3000] if quick else [1000, 3000, 10000, 30000, 100000]
+    nq = 5 if quick else 30
+    rows = []
+    for n in ns:
+        rng = rng_for("noise", n)
+        ref = random_dna(n, rng)
+        for qi in range(nq):
+            q = random_dna(M, rng)
+            rows.append({"exp": "noise", "n": n, "qid": qi, "score": run("sw", q, ref).score})
+        log(f"noise n={n} done")
+    return rows
+
+
 def memory(quick):
     """방식별 최대 추가 메모리. 시간 측정과 따로 tracemalloc으로 잰다."""
     ns = [1000, 10000] if quick else [1000, 10000, 100000]
@@ -67,7 +99,7 @@ def memory(quick):
 
 
 EXPERIMENTS = {
-    "e1": e1_length, "mem": memory,
+    "e1": e1_length, "e2": e2_mutation, "noise": noise_floor, "mem": memory,
 }
 
 
