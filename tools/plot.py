@@ -24,7 +24,7 @@ import numpy as np  # noqa: E402
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from theory import ka_lambda, noise_floor, seed_prob  # noqa: E402
+from theory import ka_lambda, noise_floor, seed_prob, seed_prob_indel  # noqa: E402
 
 RES = os.path.join(ROOT, "results")
 FIG = os.path.join(ROOT, "figures")
@@ -231,6 +231,9 @@ def fig_e2():
     seed = [table[p]["seed"] for p in ps]
     ax.plot(ps, seed, ls=":", color=STYLE["blast"][1], lw=1.4, label="seed present near truth (k=11, measured)")
     ax.plot(ps, theo, ls="--", color=MUTED, lw=1.2, label="seed probability, substitutions only (theory)")
+    theo2 = [seed_prob_indel(200, 11, p) for p in ps]
+    ax.plot(ps, theo2, ls="-.", color="#999999", lw=1.2, label="seed probability with indel correction (theory)")
+    note("보정 이론(삽입·삭제 포함): " + ", ".join(f"{p:.2f}:{t:.3f}" for p, t in zip(ps, theo2)))
     for p, t in zip(ps, theo):
         note(f"| {p:.2f} | {table[p]['sw']:.2f} | {table[p]['fasta']:.2f} | {table[p]['blast']:.2f} | "
              f"{table[p]['seed']:.2f} | {t:.3f} | {table[p]['fasta_ratio']:.3f} | {table[p]['blast_ratio']:.3f} |")
