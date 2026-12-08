@@ -149,6 +149,28 @@ class AllMethodsTest(unittest.TestCase):
             self.assertEqual((c.seed_hits, c.masked), (0, c.kmer_lookups))
 
 
+class IndelDriftTest(unittest.TestCase):
+    """질의 가운데에 30bp 삭제가 있으면 정렬이 대각선 30칸을 건너간다."""
+
+    def setUp(self):
+        rng = random.Random(21)
+        self.ref = random_dna(3000, rng)
+        self.q = self.ref[1000:1100] + self.ref[1130:1230]
+        self.best = smith_waterman(self.q, self.ref)
+
+    def test_optimum_bridges_the_deletion(self):
+        # 100 + 100 - 30*2 = 140: 갭을 내고 두 반쪽을 잇는 편이 한쪽(100)보다 낫다
+        self.assertEqual(self.best.score, 140)
+        self.assertEqual((self.best.r_start, self.best.r_end), (1000, 1230))
+
+    def test_blast_window_covers_the_drift(self):
+        self.assertEqual(run("blast", self.q, self.ref).score, self.best.score)
+
+    def test_fasta_band_cannot_cross_a_gap_wider_than_the_band(self):
+        # 띠 반폭 16 < 30 이므로 두 반쪽이 서로 다른 후보 대각선이 된다 (알려진 한계)
+        self.assertEqual(run("fasta", self.q, self.ref).score, 100)
+
+
 class BlastExtensionTest(unittest.TestCase):
     def test_extension_stops_after_xdrop(self):
         # 씨앗 뒤로 일치 5개, 그다음 불일치가 이어진다
