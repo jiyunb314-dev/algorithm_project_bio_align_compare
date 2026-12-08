@@ -64,6 +64,27 @@ def e2_mutation(quick):
     return rows
 
 
+def e3_seed_length(quick):
+    """E3 씨앗 길이 k. SW 결과는 k와 무관하므로 p마다 한 번만 계산해 재사용한다."""
+    ks = [4, 8, 12] if quick else list(range(4, 15))
+    n = 2000 if quick else 10000
+    nq, tq = (5, 2) if quick else (50, 10)
+    rng = rng_for("e3", "ref")
+    ref = random_dna(n, rng)
+    rows = []
+    for p in (0.1, 0.3):
+        queries = sample_queries(ref, M, p, nq, rng_for("e3", p))
+        sw_cache = {}
+        Runner(ref, queries, [("sw", "sw", {})], sw_cache).accuracy_rows({})
+        for k in ks:
+            variants = [("fasta", "fasta", {"k": k}), ("blast", "blast", {"k": k})]
+            r = Runner(ref, queries, variants, sw_cache)
+            acc = r.accuracy_rows({"exp": "e3", "n": n, "p": p})
+            rows += attach_timing(acc, r.timing(tq, 3))
+        log(f"e3 p={p} done")
+    return rows
+
+
 def noise_floor(quick):
     """참조와 무관한 무작위 질의의 SW 최고점. 이론 ln(mn)/λ 와 비교한다."""
     ns = [1000, 3000] if quick else [1000, 3000, 10000, 30000, 100000]
@@ -99,7 +120,7 @@ def memory(quick):
 
 
 EXPERIMENTS = {
-    "e1": e1_length, "e2": e2_mutation, "noise": noise_floor, "mem": memory,
+    "e1": e1_length, "e2": e2_mutation, "e3": e3_seed_length, "noise": noise_floor, "mem": memory,
 }
 
 
