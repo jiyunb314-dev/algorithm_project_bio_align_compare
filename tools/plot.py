@@ -339,7 +339,7 @@ def fig_e3():
     note("")
 
 
-# ---------------------------------------------------------------- E4
+# ---------------------------------------------------------------- E4 / E4b
 def fig_e4():
     rows = load("e4")
     if rows:
@@ -374,6 +374,49 @@ def fig_e4():
             ax.set_xlabel("repeat fraction of reference")
         axes[1].legend(fontsize=7.5)
         save(fig, "e4_repeats")
+        note("")
+
+    for name, key, xlabel, title in (
+            ("e4b", "lc_frac", "(AC)n fraction of reference (query has a 40-bp (AC)20)", "E4b"),):
+        rows = load(name)
+        if not rows:
+            continue
+        xs = sorted({float(r[key]) for r in rows})
+        variants = [("sw", "sw", "-"), ("fasta", "fasta", "-"), ("blast", "blast", "-"),
+                    ("fasta_mask", "fasta", "--"), ("blast_mask", "blast", "--")]
+        fig, axes = plt.subplots(1, 2, figsize=(9.2, 2.9))
+        note(f"## {title} 저복잡도")
+        for v, m, ls in variants:
+            label, color, mk = STYLE[m]
+            label = label.split(" (")[0] + (" + mask (max_occ 50)" if "mask" in v else "")
+            seeds, tm = [], []
+            for x in xs:
+                rs = [r for r in rows if r["variant"] == v and float(r[key]) == x]
+                seeds.append(statistics.median(num(r["seed_hits"]) for r in rs))
+                tm.append(statistics.median(num(r["time_ms"]) for r in rs if r["time_ms"] != ""))
+                note(f"- {v} {key}={x:g}: 씨앗 {seeds[-1]:.0f}, 시간 {tm[-1]:.2f}ms, "
+                     f"검출 {sum(int(r['success']) for r in rs) / len(rs):.2f}, "
+                     f"작업 {statistics.median(num(r['work']) for r in rs):.0f}, "
+                     f"DP칸 {statistics.median(num(r['dp_cells']) for r in rs):.0f}, "
+                     f"확장 {statistics.median(num(r['extensions']) for r in rs):.0f}, "
+                     f"확장비교 {statistics.median(num(r['ext_steps']) for r in rs):.0f}, "
+                     f"후보 {statistics.median(num(r['candidates']) for r in rs):.0f}, "
+                     f"건너뛴 k-mer {statistics.median(num(r['masked']) for r in rs):.0f}")
+            if m != "sw":
+                axes[0].plot(xs, [max(sd, 0.8) for sd in seeds], marker=mk, ls=ls, color=color, label=label)
+            axes[1].plot(xs, tm, marker=mk, ls=ls, color=color, label=label)
+        axes[0].set_yscale("log")
+        axes[0].set_ylabel("seed hits per query (log)")
+        axes[0].set_title(f"{title}: seed hits")
+        axes[1].set_yscale("log")
+        axes[1].set_ylabel("time per query, median (ms, log)")
+        axes[1].set_title(f"{title}: time")
+        for ax in axes:
+            ax.set_xlabel(xlabel, fontsize=8)
+        handles, labels = axes[1].get_legend_handles_labels()
+        fig.subplots_adjust(bottom=0.33)
+        fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=7.5, bbox_to_anchor=(0.5, 0.0))
+        save(fig, "e4b_low_complexity" if name == "e4b" else "e4c_worst_case")
         note("")
 
 
