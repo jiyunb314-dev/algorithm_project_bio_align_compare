@@ -377,7 +377,8 @@ def fig_e4():
         note("")
 
     for name, key, xlabel, title in (
-            ("e4b", "lc_frac", "(AC)n fraction of reference (query has a 40-bp (AC)20)", "E4b"),):
+            ("e4b", "lc_frac", "(AC)n fraction of reference (query has a 40-bp (AC)20)", "E4b"),
+            ("e4c", "lc_len", "length of (AC)n inside the 200-bp query (reference 50% (AC)n)", "E4c")):
         rows = load(name)
         if not rows:
             continue
@@ -420,6 +421,25 @@ def fig_e4():
         note("")
 
 
+def table_e4d():
+    rows = load("e4d")
+    if not rows:
+        return
+    note("## E4d poly-A 최악 입력 (시간 중앙값 ms / 씨앗 / 작업량)")
+    note("| n | p | sw | fasta | blast | blast + mask | blast ÷ sw |")
+    note("|" + "---|" * 7)
+    for n in sorted({int(r["n"]) for r in rows}):
+        for p in sorted({float(r["p"]) for r in rows}):
+            cell, t = [], {}
+            for v in ("sw", "fasta", "blast", "blast_mask"):
+                rs = [r for r in rows if int(r["n"]) == n and float(r["p"]) == p and r["variant"] == v]
+                t[v] = statistics.median(num(r["time_ms"]) for r in rs if r["time_ms"] != "")
+                cell.append(f"{t[v]:.1f} / {statistics.median(num(r['seed_hits']) for r in rs):.0f} / "
+                            f"{statistics.median(num(r['work']) for r in rs):.0f}")
+            note(f"| {n} | {p} | " + " | ".join(cell) + f" | {t['blast'] / t['sw']:.2f} |")
+    note("")
+
+
 # ---------------------------------------------------------------- 메모리
 def fig_mem():
     rows = load("mem")
@@ -454,7 +474,7 @@ def main():
     ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
     args = ap.parse_args()
     RES, FIG = args.results, args.figures
-    for fn in (fig_e1, fig_e2, fig_e3, fig_e4, fig_mem):
+    for fn in (fig_e1, fig_e2, fig_e3, fig_e4, table_e4d, fig_mem):
         fn()
     with open(os.path.join(RES, "summary.md"), "w") as f:
         f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")

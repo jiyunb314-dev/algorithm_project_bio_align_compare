@@ -152,6 +152,55 @@ def e4b_low_complexity(quick):
     return rows
 
 
+def e4c_worst_case(quick):
+    """E4c 최악에 가까운 입력. 참조의 50%가 (AC)n이고, 질의 가운데 L bp를 (AC)n으로 바꾼다.
+
+    L = 200이면 질의 전체가 저복잡도라 씨앗 수가 Θ(mn)에 가까워진다.
+    정답이 여러 곳일 수 있으므로 이 실험은 시간과 작업량만 본다.
+    """
+    lens = [0, 100, 200] if quick else [0, 50, 100, 150, 200]
+    n = 3000 if quick else 10000
+    nq = 2 if quick else 10
+    variants = BASE_VARIANTS + [("fasta_mask", "fasta", {"max_occ": 50}),
+                                ("blast_mask", "blast", {"max_occ": 50})]
+    rows = []
+    for L in lens:
+        for qi in range(nq):
+            rng = rng_for("e4c", L, qi)
+            ref, mask = add_low_complexity(random_dna(n, rng), 0.5, rng)
+            for _ in range(10000):
+                s = rng.randrange(0, n - M + 1)
+                if not any(mask[max(0, s - 50):s + M + 50]):
+                    break
+            a = s + (M - L) // 2
+            ref = ref[:a] + ("AC" * M)[:L] + ref[a + L:]
+            queries = [{"qid": qi, "start": s, "end": s + M, "seq": mutate(ref[s:s + M], 0.1, rng)}]
+            r = Runner(ref, queries, variants)
+            acc = r.accuracy_rows({"exp": "e4c", "n": n, "p": 0.1, "lc_frac": 0.5, "lc_len": L})
+            rows += attach_timing(acc, r.timing(1, 3))
+        log(f"e4c L={L} done")
+    return rows
+
+
+def e4d_homopolymer(quick):
+    """E4d 이론상 최악: 참조와 질의가 모두 poly-A. 모든 k-mer가 모든 위치에 맞아
+    씨앗 수가 정확히 (m-k+1)(n-k+1) = Θ(mn)이 된다. 정답이 정의되지 않으므로 시간과 작업량만 본다.
+    """
+    ns = [1000, 3000] if quick else [1000, 3000, 10000]
+    rows = []
+    for n in ns:
+        ref = "A" * n
+        for p in (0.0, 0.1):
+            rng = rng_for("e4d", n, p)
+            queries = [{"qid": qi, "start": 0, "end": M, "seq": mutate("A" * M, p, rng)} for qi in range(3)]
+            variants = BASE_VARIANTS + [("blast_mask", "blast", {"max_occ": 50})]
+            r = Runner(ref, queries, variants)
+            acc = r.accuracy_rows({"exp": "e4d", "n": n, "p": p})
+            rows += attach_timing(acc, r.timing(3, 3))
+        log(f"e4d n={n} done")
+    return rows
+
+
 def noise_floor(quick):
     """참조와 무관한 무작위 질의의 SW 최고점. 이론 ln(mn)/λ 와 비교한다."""
     ns = [1000, 3000] if quick else [1000, 3000, 10000, 30000, 100000]
@@ -188,7 +237,8 @@ def memory(quick):
 
 EXPERIMENTS = {
     "e1": e1_length, "e2": e2_mutation, "e3": e3_seed_length, "e4": e4_repeats,
-    "e4b": e4b_low_complexity, "noise": noise_floor, "mem": memory,
+    "e4b": e4b_low_complexity, "e4c": e4c_worst_case, "e4d": e4d_homopolymer, "noise": noise_floor,
+    "mem": memory,
 }
 
 
