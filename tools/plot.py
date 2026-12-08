@@ -603,6 +603,38 @@ def fig_mem():
     note("")
 
 
+def fig_dotplot():
+    """한 질의의 k=6 일치를 점으로 찍은 dot plot. 정답 대각선과 우연한 일치가 보인다."""
+    from seqdata import mutate, random_dna, rng_for
+    rng = rng_for("dotplot")
+    ref = random_dna(1200, rng)
+    s = 600
+    q = mutate(ref[s:s + 200], 0.15, rng)
+    k = 6
+    idx = defaultdict(list)
+    for j in range(len(ref) - k + 1):
+        idx[ref[j:j + k]].append(j)
+    pts = [(j, i) for i in range(len(q) - k + 1) for j in idx.get(q[i:i + k], [])]
+    on = [(j, i) for j, i in pts if abs((j - i) - s) <= 16]
+    off = [(j, i) for j, i in pts if abs((j - i) - s) > 16]
+    fig, ax = plt.subplots(figsize=(6.4, 2.6))
+    xs = np.array([s - 16, s + 216])
+    ax.fill_between(xs, xs - s - 16, xs - s + 16, color=STYLE["fasta"][1], alpha=0.15, lw=0,
+                    label="band searched by FASTA-like (±16)")
+    ax.scatter([p[0] for p in off], [p[1] for p in off], s=6, color="#9c9c9c", label=f"chance hits ({len(off)})")
+    ax.scatter([p[0] for p in on], [p[1] for p in on], s=8, color=STYLE["fasta"][1],
+               label=f"hits on the true diagonal ({len(on)})")
+    ax.set_xlim(0, len(ref))
+    ax.set_ylim(len(q), 0)
+    ax.set_xlabel("reference position j")
+    ax.set_ylabel("query position i")
+    ax.set_title("Dot plot of shared 6-mers (n = 1,200, p = 0.15)")
+    ax.legend(loc="lower left", fontsize=7.5, markerscale=1.5)
+    ax.grid(False)
+    save(fig, "dotplot")
+    note(f"dot plot: 정답 대각선 {len(on)}개, 우연 {len(off)}개")
+
+
 def main():
     global RES, FIG
     ap = argparse.ArgumentParser()
@@ -610,8 +642,8 @@ def main():
     ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
     args = ap.parse_args()
     RES, FIG = args.results, args.figures
-    for fn in (fig_e1, fig_e2, e2b_summary, fig_e3, fig_e4, table_e4d, fig_e5, e5_more_summary, fig_e6,
-               fig_mem):
+    for fn in (fig_e1, fig_e2, e2b_summary, fig_e3, fig_e4, table_e4d, fig_e5, e5_more_summary, fig_e6, fig_mem,
+               fig_dotplot):
         fn()
     with open(os.path.join(RES, "summary.md"), "w") as f:
         f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")
