@@ -1,16 +1,20 @@
 """측정 도구. 정렬 코드는 자기가 측정당하는 줄 모른다.
 
 - 정확도와 카운터: 질의마다 한 번 실행 (결과가 결정적이라 반복할 필요가 없다)
-- 시간: 질의 일부를 여러 번 실행해 중앙값
+- 시간: 질의 일부를 여러 번 실행해 중앙값. 측정하는 동안 GC를 멈추고,
+  반복마다 방식의 실행 순서를 돌린다
+- 메모리: tracemalloc을 켜면 느려지므로 시간 측정과 따로 실행한다
 """
 
 import csv
+import gc
 import json
 import os
 import platform
 import statistics
 import subprocess
 import time
+import tracemalloc
 
 from align import Counter, build_index, index_k, run
 
@@ -22,12 +26,28 @@ def overlap_frac(hit, start, end):
     return max(0, min(hit.r_end, end) - max(hit.r_start, start)) / (end - start)
 
 
+def seed_in_truth(q, index, k, start, end, slack=30):
+    """정답 구간(앞뒤 slack 포함) 안에 질의와 같은 k-mer가 하나라도 있는가."""
+    lo, hi = start - slack, end + slack
+    for i in range(len(q) - k + 1):
+        for j in index.get(q[i:i + k], ()):
+            if lo <= j <= hi:
+                return True
+    return False
+
+
 def median_time(fn, reps):
-    times = []
-    for _ in range(reps):
-        t0 = time.perf_counter()
-        fn()
-        times.append(time.perf_counter() - t0)
+    gc_was = gc.isenabled()
+    gc.disable()
+    try:
+        times = []
+        for _ in range(reps):
+            t0 = time.perf_counter()
+            fn()
+            times.append(time.perf_counter() - t0)
+    finally:
+        if gc_was:
+            gc.enable()
     return statistics.median(times), min(times), max(times)
 
 
@@ -68,33 +88,54 @@ class Runner:
                 hit = run(method, qd["seq"], self.ref, index=idx, counter=c, **params)
                 swh = self.sw_result(qd) if method != "sw" else hit
                 ov = overlap_frac(hit, qd["start"], qd["end"])
+                sw_ok = overlap_frac(swh, qd["start"], qd["end"]) >= 0.5
                 score = hit.score if hit else 0
+                seeded = seed_in_truth(qd["seq"], idx, k, qd["start"], qd["end"]) if k else None
+                if ov >= 0.5:
+                    reason = "ok"
+                elif not sw_ok:
+                    reason = "noise"       # 최적 정렬조차 다른 곳이 더 높다
+                elif k and not seeded:
+                    reason = "no_seed"     # 정답 근처에 씨앗이 하나도 없다
+                else:
+                    reason = "lost"        # 씨앗은 있었지만 후보에서 밀렸다
                 row = dict(base)
                 row.update({
                     "variant": name, "method": method, "k": k or "",
                     "qid": qd["qid"], "start": qd["start"], "end": qd["end"], "qlen": len(qd["seq"]),
                     "score": score, "sw_score": swh.score if swh else 0,
                     "ratio": round(score / swh.score, 4) if swh and swh.score else "",
-                    "overlap": round(ov, 3), "success": int(ov >= 0.5),
+                    "overlap": round(ov, 3), "success": int(ov >= 0.5), "reason": reason,
+                    "seed_in_truth": "" if seeded is None else int(seeded),
                     "r_start": hit.r_start if hit else "", "r_end": hit.r_end if hit else "",
                     "dp_cells": c.dp_cells, "kmer_lookups": c.kmer_lookups, "seed_hits": c.seed_hits,
                     "extensions": c.extensions, "ext_steps": c.ext_steps,
                     "candidates": c.candidates, "work": c.work(),
                     "index_ms": round(self.index_ms.get(k, 0.0), 3) if k else 0.0,
                 })
+                for key in ("top_diag_count", "best_hsp"):
+                    row[key] = c.extra.get(key, "")
                 rows.append(row)
         return rows
 
     def timing(self, n_queries, reps):
-        """{(variant, qid): (중앙값 ms, 최소, 최대)}."""
+        """{(variant, qid): (중앙값 ms, 최소, 최대)}. 반복마다 방식 순서를 돌린다."""
         out = {}
-        for name, method, params in self.variants:
-            k = index_k(method, **params)
-            idx = self.index(k) if k else None
-            for qd in self.queries[:n_queries]:
-                t = median_time(lambda: run(method, qd["seq"], self.ref, index=idx, **params), reps)
-                out[(name, qd["qid"])] = tuple(x * 1000 for x in t)
-        return out
+        tq = self.queries[:n_queries]
+        order = list(self.variants)
+        for rep in range(reps):
+            rot = order[rep % len(order):] + order[:rep % len(order)]
+            for name, method, params in rot:
+                k = index_k(method, **params)
+                idx = self.index(k) if k else None
+                for qd in tq:
+                    gc.disable()
+                    t0 = time.perf_counter()
+                    run(method, qd["seq"], self.ref, index=idx, **params)
+                    dt = (time.perf_counter() - t0) * 1000
+                    gc.enable()
+                    out.setdefault((name, qd["qid"]), []).append(dt)
+        return {key: (statistics.median(v), min(v), max(v)) for key, v in out.items()}
 
 
 def attach_timing(rows, timing):
@@ -104,6 +145,18 @@ def attach_timing(rows, timing):
         row["time_min_ms"] = round(t[1], 4) if t else ""
         row["time_max_ms"] = round(t[2], 4) if t else ""
     return rows
+
+
+def peak_memory(fn):
+    """fn 실행 중 Python 객체가 추가로 잡은 최대 바이트."""
+    gc.collect()
+    tracemalloc.start()
+    try:
+        fn()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return peak
 
 
 def write_csv(path, rows):
@@ -146,6 +199,9 @@ def environment():
     }
 
 
-def write_env(path):
+def write_env(path, seconds=None):
+    env = environment()
+    if seconds is not None:
+        env["seconds"] = round(seconds)
     with open(path, "w") as f:
-        json.dump(environment(), f, ensure_ascii=False, indent=2)
+        json.dump(env, f, ensure_ascii=False, indent=2)

@@ -1,9 +1,10 @@
 """정렬 결과와 작업량 카운터.
 
 세 방식은 모두 같은 Hit을 돌려주고 같은 Counter에 작업량을 쌓는다.
+그래서 벤치와 테스트는 방식 이름을 몰라도 셋을 똑같이 다룰 수 있다.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -27,6 +28,7 @@ class Counter:
     extensions: int = 0    # X-drop 확장 횟수 (BLAST식)
     ext_steps: int = 0     # 확장하며 비교한 염기 수
     candidates: int = 0    # 마지막에 다시 정렬한 후보 구간 수
+    extra: dict = field(default_factory=dict)
 
     def work(self):
         """한 단위로 합친 총 작업량 (DP 칸 + 조회 + 씨앗 + 확장 비교)."""
