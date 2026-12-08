@@ -451,6 +451,19 @@ def table_e4d():
     note("")
 
 
+def e2b_summary():
+    rows = load("e2b")
+    if not rows:
+        return
+    note("## E2b SW 검출률과 참조 길이 (질의 50개)")
+    for n in sorted({int(r["n"]) for r in rows}):
+        for p in sorted({float(r["p"]) for r in rows}):
+            rs = [r for r in rows if int(r["n"]) == n and float(r["p"]) == p]
+            note(f"- n={n} p={p}: 검출 {sum(int(r['success']) for r in rs) / len(rs):.2f}, "
+                 f"평균 점수 {statistics.mean(float(r['score']) for r in rs):.1f}")
+    note("")
+
+
 def e5_more_summary():
     rows = load("e5more")
     if not rows:
@@ -549,7 +562,7 @@ def main():
     ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
     args = ap.parse_args()
     RES, FIG = args.results, args.figures
-    for fn in (fig_e1, fig_e2, fig_e3, fig_e4, table_e4d, fig_e5, e5_more_summary, fig_mem):
+    for fn in (fig_e1, fig_e2, e2b_summary, fig_e3, fig_e4, table_e4d, fig_e5, e5_more_summary, fig_mem):
         fn()
     with open(os.path.join(RES, "summary.md"), "w") as f:
         f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")
