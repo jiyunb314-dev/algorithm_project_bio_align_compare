@@ -15,13 +15,15 @@ import time
 sys.path.insert(0, os.path.dirname(__file__))
 
 from align import DEFAULTS, build_index, run  # noqa: E402
+from align.kmer_index import index_stats  # noqa: E402
 from harness import Runner, attach_timing, peak_memory, write_csv, write_env  # noqa: E402
-from seqdata import (add_low_complexity, add_repeats, mutate, random_dna, rng_for,  # noqa: E402
-                     sample_queries)
+from seqdata import (add_low_complexity, add_repeats, mutate, random_dna, read_fasta,  # noqa: E402
+                     rng_for, sample_queries)
 
 M = 200
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 RESULTS = os.path.join(ROOT, "results")
+LAMBDA = os.path.join(ROOT, "data", "lambda.fasta")
 
 BASE_VARIANTS = [("sw", "sw", {}), ("fasta", "fasta", {}), ("blast", "blast", {})]
 
@@ -201,6 +203,44 @@ def e4d_homopolymer(quick):
     return rows
 
 
+def e5_lambda(quick):
+    """E5 실제 서열 (람다 파지 48,502bp)과 같은 길이의 무작위 서열 비교."""
+    real = read_fasta(LAMBDA)
+    n = len(real)
+    if quick:
+        real, n = real[:5000], 5000
+    nq, tq = (4, 2) if quick else (50, 10)
+    refs = {"lambda": real, "random": random_dna(n, rng_for("e5", "random"))}
+    rows = []
+    for name, ref in refs.items():
+        for p in (0.1, 0.25):
+            queries = sample_queries(ref, M, p, nq, rng_for("e5", name, p))
+            r = Runner(ref, queries, BASE_VARIANTS)
+            acc = r.accuracy_rows({"exp": "e5", "ref": name, "n": n, "p": p})
+            rows += attach_timing(acc, r.timing(tq, 3))
+            log(f"e5 {name} p={p} done")
+    return rows
+
+
+def kmer_stats(quick):
+    """람다와 무작위 서열의 k-mer 분포 (인덱스 크기, 가장 흔한 k-mer의 등장 수)."""
+    real = read_fasta(LAMBDA)
+    if quick:
+        real = real[:5000]
+    rand = random_dna(len(real), rng_for("e5", "random"))
+    rows = []
+    for name, ref in (("lambda", real), ("random", rand)):
+        for k in range(4, 15):
+            idx = build_index(ref, k)
+            st = index_stats(idx)
+            # 서열에서 k-mer 하나를 뽑아 조회했을 때 돌아오는 위치 수의 기대값 = Σc² / N
+            self_hits = sum(len(v) ** 2 for v in idx.values()) / st["positions"]
+            rows.append({"exp": "kmer", "ref": name, "n": len(ref), "k": k, **st,
+                         "mean_occ": round(st["positions"] / st["distinct"], 3),
+                         "self_hits": round(self_hits, 4)})
+    return rows
+
+
 def noise_floor(quick):
     """참조와 무관한 무작위 질의의 SW 최고점. 이론 ln(mn)/λ 와 비교한다."""
     ns = [1000, 3000] if quick else [1000, 3000, 10000, 30000, 100000]
@@ -237,8 +277,8 @@ def memory(quick):
 
 EXPERIMENTS = {
     "e1": e1_length, "e2": e2_mutation, "e3": e3_seed_length, "e4": e4_repeats,
-    "e4b": e4b_low_complexity, "e4c": e4c_worst_case, "e4d": e4d_homopolymer, "noise": noise_floor,
-    "mem": memory,
+    "e4b": e4b_low_complexity, "e4c": e4c_worst_case, "e4d": e4d_homopolymer, "e5": e5_lambda,
+    "kmer": kmer_stats, "noise": noise_floor, "mem": memory,
 }
 
 
