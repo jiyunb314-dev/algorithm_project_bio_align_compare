@@ -84,6 +84,7 @@ def blast_align(q, r, index, k, xdrop=10, top=3, margin=50, counter=None):
         return None
 
     hsps.sort(key=lambda h: (-h[0], h[3]))
+    counter.extra["best_hsp"] = hsps[0][0]
     chosen = []
     for score, qs, qe, d in hsps:
         if any(abs(d - e) <= margin for e in chosen):

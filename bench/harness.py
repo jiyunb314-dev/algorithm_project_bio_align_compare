@@ -24,6 +24,16 @@ def overlap_frac(hit, start, end):
     return max(0, min(hit.r_end, end) - max(hit.r_start, start)) / (end - start)
 
 
+def seed_in_truth(q, index, k, start, end, slack=30):
+    """정답 구간(앞뒤 slack 포함) 안에 질의와 같은 k-mer가 하나라도 있는가."""
+    lo, hi = start - slack, end + slack
+    for i in range(len(q) - k + 1):
+        for j in index.get(q[i:i + k], ()):
+            if lo <= j <= hi:
+                return True
+    return False
+
+
 def median_time(fn, reps):
     gc_was = gc.isenabled()
     gc.disable()
@@ -76,20 +86,33 @@ class Runner:
                 hit = run(method, qd["seq"], self.ref, index=idx, counter=c, **params)
                 swh = self.sw_result(qd) if method != "sw" else hit
                 ov = overlap_frac(hit, qd["start"], qd["end"])
+                sw_ok = overlap_frac(swh, qd["start"], qd["end"]) >= 0.5
                 score = hit.score if hit else 0
+                seeded = seed_in_truth(qd["seq"], idx, k, qd["start"], qd["end"]) if k else None
+                if ov >= 0.5:
+                    reason = "ok"
+                elif not sw_ok:
+                    reason = "noise"       # 최적 정렬조차 다른 곳이 더 높다
+                elif k and not seeded:
+                    reason = "no_seed"     # 정답 근처에 씨앗이 하나도 없다
+                else:
+                    reason = "lost"        # 씨앗은 있었지만 후보에서 밀렸다
                 row = dict(base)
                 row.update({
                     "variant": name, "method": method, "k": k or "",
                     "qid": qd["qid"], "start": qd["start"], "end": qd["end"], "qlen": len(qd["seq"]),
                     "score": score, "sw_score": swh.score if swh else 0,
                     "ratio": round(score / swh.score, 4) if swh and swh.score else "",
-                    "overlap": round(ov, 3), "success": int(ov >= 0.5),
+                    "overlap": round(ov, 3), "success": int(ov >= 0.5), "reason": reason,
+                    "seed_in_truth": "" if seeded is None else int(seeded),
                     "r_start": hit.r_start if hit else "", "r_end": hit.r_end if hit else "",
                     "dp_cells": c.dp_cells, "kmer_lookups": c.kmer_lookups, "seed_hits": c.seed_hits,
                     "extensions": c.extensions, "ext_steps": c.ext_steps,
                     "candidates": c.candidates, "work": c.work(),
                     "index_ms": round(self.index_ms.get(k, 0.0), 3) if k else 0.0,
                 })
+                for key in ("top_diag_count", "best_hsp"):
+                    row[key] = c.extra.get(key, "")
                 rows.append(row)
         return rows
 

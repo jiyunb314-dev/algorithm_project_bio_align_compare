@@ -39,6 +39,7 @@ def fasta_align(q, r, index, k, top=5, band=16, counter=None):
         if len(chosen) == top:
             break
     counter.candidates += len(chosen)
+    counter.extra["top_diag_count"] = diag_count[chosen[0]]
 
     best = None
     for d in chosen:
