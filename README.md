@@ -23,6 +23,7 @@ make demo      # 세 방식으로 질의 하나를 정렬해 결과와 작업량
 make quick     # 모든 실험을 작은 크기로 돌리고 그래프까지 (결과는 /tmp/quick)
 make results   # 모든 실험 → results/*.csv
 make figures   # results/*.csv → figures/*.png 와 results/summary.md
+make mutants   # 구현을 한 군데씩 일부러 틀리게 바꿔 테스트가 실패하는지 확인
 ```
 
 참조 길이나 변이율을 바꿔 보려면 `PYTHONPATH=src python3 tools/demo.py --n 20000 --p 0.2`처럼

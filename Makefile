@@ -5,12 +5,13 @@
 #   make results   모든 실험 → results/*.csv. 일부만: make results EXP="e1 e2"
 #   make figures   results/*.csv → figures/*.png, results/summary.md
 #   make demo      세 방식으로 질의 하나를 정렬해 보여 준다
+#   make mutants   구현을 일부러 틀리게 바꿔 테스트가 실패하는지 본다
 
 PY ?= python3
 EXP ?= all
 export PYTHONPATH := src
 
-.PHONY: all test quick results figures demo clean
+.PHONY: all test quick results figures demo mutants clean
 
 all: test
 
@@ -29,6 +30,9 @@ figures:
 
 demo:
 	$(PY) tools/demo.py
+
+mutants:
+	$(PY) tools/mutants.py
 
 clean:
 	rm -rf src/__pycache__ src/align/__pycache__ tests/__pycache__ bench/__pycache__ tools/__pycache__

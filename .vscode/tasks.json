@@ -26,6 +26,12 @@
       "type": "shell",
       "command": "make figures",
       "problemMatcher": []
+    },
+    {
+      "label": "make mutants",
+      "type": "shell",
+      "command": "make mutants",
+      "problemMatcher": []
     }
   ]
 }
