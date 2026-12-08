@@ -1,10 +1,12 @@
 """측정 도구. 정렬 코드는 자기가 측정당하는 줄 모른다.
 
 - 정확도와 카운터: 질의마다 한 번 실행 (결과가 결정적이라 반복할 필요가 없다)
-- 시간: 질의 일부를 여러 번 실행해 중앙값
+- 시간: 질의 일부를 여러 번 실행해 중앙값. 측정하는 동안 GC를 멈추고,
+  반복마다 방식의 실행 순서를 돌린다
 """
 
 import csv
+import gc
 import json
 import os
 import platform
@@ -23,11 +25,17 @@ def overlap_frac(hit, start, end):
 
 
 def median_time(fn, reps):
-    times = []
-    for _ in range(reps):
-        t0 = time.perf_counter()
-        fn()
-        times.append(time.perf_counter() - t0)
+    gc_was = gc.isenabled()
+    gc.disable()
+    try:
+        times = []
+        for _ in range(reps):
+            t0 = time.perf_counter()
+            fn()
+            times.append(time.perf_counter() - t0)
+    finally:
+        if gc_was:
+            gc.enable()
     return statistics.median(times), min(times), max(times)
 
 
@@ -86,15 +94,23 @@ class Runner:
         return rows
 
     def timing(self, n_queries, reps):
-        """{(variant, qid): (중앙값 ms, 최소, 최대)}."""
+        """{(variant, qid): (중앙값 ms, 최소, 최대)}. 반복마다 방식 순서를 돌린다."""
         out = {}
-        for name, method, params in self.variants:
-            k = index_k(method, **params)
-            idx = self.index(k) if k else None
-            for qd in self.queries[:n_queries]:
-                t = median_time(lambda: run(method, qd["seq"], self.ref, index=idx, **params), reps)
-                out[(name, qd["qid"])] = tuple(x * 1000 for x in t)
-        return out
+        tq = self.queries[:n_queries]
+        order = list(self.variants)
+        for rep in range(reps):
+            rot = order[rep % len(order):] + order[:rep % len(order)]
+            for name, method, params in rot:
+                k = index_k(method, **params)
+                idx = self.index(k) if k else None
+                for qd in tq:
+                    gc.disable()
+                    t0 = time.perf_counter()
+                    run(method, qd["seq"], self.ref, index=idx, **params)
+                    dt = (time.perf_counter() - t0) * 1000
+                    gc.enable()
+                    out.setdefault((name, qd["qid"]), []).append(dt)
+        return {key: (statistics.median(v), min(v), max(v)) for key, v in out.items()}
 
 
 def attach_timing(rows, timing):
