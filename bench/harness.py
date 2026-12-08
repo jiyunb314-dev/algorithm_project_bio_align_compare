@@ -3,6 +3,7 @@
 - 정확도와 카운터: 질의마다 한 번 실행 (결과가 결정적이라 반복할 필요가 없다)
 - 시간: 질의 일부를 여러 번 실행해 중앙값. 측정하는 동안 GC를 멈추고,
   반복마다 방식의 실행 순서를 돌린다
+- 메모리: tracemalloc을 켜면 느려지므로 시간 측정과 따로 실행한다
 """
 
 import csv
@@ -13,6 +14,7 @@ import platform
 import statistics
 import subprocess
 import time
+import tracemalloc
 
 from align import Counter, build_index, index_k, run
 
@@ -145,6 +147,18 @@ def attach_timing(rows, timing):
     return rows
 
 
+def peak_memory(fn):
+    """fn 실행 중 Python 객체가 추가로 잡은 최대 바이트."""
+    gc.collect()
+    tracemalloc.start()
+    try:
+        fn()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return peak
+
+
 def write_csv(path, rows):
     if not rows:
         return
@@ -185,6 +199,9 @@ def environment():
     }
 
 
-def write_env(path):
+def write_env(path, seconds=None):
+    env = environment()
+    if seconds is not None:
+        env["seconds"] = round(seconds)
     with open(path, "w") as f:
-        json.dump(environment(), f, ensure_ascii=False, indent=2)
+        json.dump(env, f, ensure_ascii=False, indent=2)

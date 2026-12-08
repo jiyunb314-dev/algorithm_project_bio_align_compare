@@ -1,7 +1,7 @@
-"""실험. 결과는 results/<실험>.csv 에 한 줄 = 질의 하나로 남긴다.
+"""실험과 보조 측정. 결과는 results/<실험>.csv 에 한 줄 = 질의 하나로 남긴다.
 
-    PYTHONPATH=src python3 bench/experiments.py e1            # 원하는 실험만
-    PYTHONPATH=src python3 bench/experiments.py all           # 전부
+    PYTHONPATH=src python3 bench/experiments.py e1 e2         # 원하는 실험만
+    PYTHONPATH=src python3 bench/experiments.py all           # 전부 (2코어에서 1시간 이상)
     PYTHONPATH=src python3 bench/experiments.py all --quick   # 작은 크기로 빠르게
 
 공통: 질의 길이 m = 200, 점수 +1/-1/-2, 치환 p와 삽입·삭제 각 p/10.
@@ -14,7 +14,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from harness import Runner, attach_timing, write_csv, write_env  # noqa: E402
+from align import DEFAULTS, build_index, run  # noqa: E402
+from harness import Runner, attach_timing, peak_memory, write_csv, write_env  # noqa: E402
 from seqdata import random_dna, rng_for, sample_queries  # noqa: E402
 
 M = 200
@@ -46,7 +47,28 @@ def e1_length(quick):
     return rows
 
 
-EXPERIMENTS = {"e1": e1_length}
+def memory(quick):
+    """방식별 최대 추가 메모리. 시간 측정과 따로 tracemalloc으로 잰다."""
+    ns = [1000, 10000] if quick else [1000, 10000, 100000]
+    rows = []
+    for n in ns:
+        rng = rng_for("mem", n)
+        ref = random_dna(n, rng)
+        q = sample_queries(ref, M, 0.1, 1, rng)[0]["seq"]
+        for method, params in DEFAULTS.items():
+            k = params.get("k")
+            idx_bytes = peak_memory(lambda: build_index(ref, k)) if k else 0
+            idx = build_index(ref, k) if k else None
+            q_bytes = peak_memory(lambda: run(method, q, ref, index=idx))
+            rows.append({"exp": "mem", "n": n, "method": method, "index_bytes": idx_bytes,
+                         "query_bytes": q_bytes})
+        log(f"mem n={n} done")
+    return rows
+
+
+EXPERIMENTS = {
+    "e1": e1_length, "mem": memory,
+}
 
 
 def main():
@@ -60,9 +82,10 @@ def main():
     for name in names:
         t0 = time.time()
         rows = EXPERIMENTS[name](args.quick)
+        seconds = time.time() - t0
         write_csv(os.path.join(args.out, f"{name}.csv"), rows)
-        write_env(os.path.join(args.out, f"{name}.env.json"))
-        log(f"{name}: {len(rows)} rows, {time.time() - t0:.0f}s")
+        write_env(os.path.join(args.out, f"{name}.env.json"), seconds)
+        log(f"{name}: {len(rows)} rows, {seconds:.0f}s")
 
 
 if __name__ == "__main__":
