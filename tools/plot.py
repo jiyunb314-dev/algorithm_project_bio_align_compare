@@ -339,6 +339,44 @@ def fig_e3():
     note("")
 
 
+# ---------------------------------------------------------------- E4
+def fig_e4():
+    rows = load("e4")
+    if rows:
+        fr = sorted({float(r["repeat_frac"]) for r in rows})
+        fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.2))
+        note("## E4 반복 서열")
+        for m, (label, color, mk) in STYLE.items():
+            seeds, strict, loose, tm = [], [], [], []
+            for f in fr:
+                rs = [r for r in rows if r["method"] == m and float(r["repeat_frac"]) == f]
+                seeds.append(statistics.median(num(r["seed_hits"]) for r in rs))
+                strict.append(sum(int(r["success"]) for r in rs) / len(rs))
+                loose.append(sum(int(r["success_any_copy"]) for r in rs) / len(rs))
+                tm.append(statistics.median(num(r["time_ms"]) for r in rs if r["time_ms"] != ""))
+                note(f"- {m} f={f} (사본 {rs[0]['copies']}): 씨앗 {seeds[-1]:.0f}, 원래 사본 {strict[-1]:.2f}, "
+                     f"아무 사본 {loose[-1]:.2f}, 시간 {tm[-1]:.2f}ms, 후보 "
+                     f"{statistics.mean(num(r['candidates']) for r in rs):.1f}, "
+                     f"작업 {statistics.median(num(r['work']) for r in rs):.0f}")
+            if m != "sw":
+                axes[0].plot(fr, seeds, marker=mk, color=color, label=label)
+            axes[1].plot(fr, strict, marker=mk, color=color, label=label)
+            axes[2].plot(fr, tm, marker=mk, color=color, label=label)
+        axes[0].set_ylabel("seed hits per query")
+        axes[0].set_title("Seeds hit every copy")
+        axes[1].set_ylabel("found the original copy")
+        axes[1].set_title("Detection (strict)")
+        axes[1].set_ylim(-0.03, 1.05)
+        axes[2].set_ylabel("time per query (ms, log)")
+        axes[2].set_yscale("log")
+        axes[2].set_title("Time")
+        for ax in axes:
+            ax.set_xlabel("repeat fraction of reference")
+        axes[1].legend(fontsize=7.5)
+        save(fig, "e4_repeats")
+        note("")
+
+
 # ---------------------------------------------------------------- 메모리
 def fig_mem():
     rows = load("mem")
@@ -373,7 +411,7 @@ def main():
     ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
     args = ap.parse_args()
     RES, FIG = args.results, args.figures
-    for fn in (fig_e1, fig_e2, fig_e3, fig_mem):
+    for fn in (fig_e1, fig_e2, fig_e3, fig_e4, fig_mem):
         fn()
     with open(os.path.join(RES, "summary.md"), "w") as f:
         f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from align import DEFAULTS, build_index, run  # noqa: E402
 from harness import Runner, attach_timing, peak_memory, write_csv, write_env  # noqa: E402
-from seqdata import random_dna, rng_for, sample_queries  # noqa: E402
+from seqdata import add_repeats, random_dna, rng_for, sample_queries  # noqa: E402
 
 M = 200
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -85,6 +85,42 @@ def e3_seed_length(quick):
     return rows
 
 
+def e4_repeats(quick):
+    """E4 반복 서열. 질의를 반복 사본에서 뽑으면 씨앗이 모든 사본에 맞는다.
+
+    엄격한 성공 = 원래 사본을 찾음, 느슨한 성공 = 어느 사본이든 같은 자리를 찾음.
+    """
+    fracs = [0.0, 0.3] if quick else [0.0, 0.1, 0.3, 0.5]
+    n = 3000 if quick else 10000
+    nq, tq = (5, 2) if quick else (50, 10)
+    rows = []
+    for f in fracs:
+        rng = rng_for("e4", f)
+        ref = random_dna(n, rng)
+        copies = []
+        if f > 0:
+            ref, copies, _ = add_repeats(ref, f, rng)
+            picks = [rng.choice(copies) + rng.randrange(0, 101) for _ in range(nq)]
+            queries = sample_queries(ref, M, 0.1, nq, rng, starts=picks)
+        else:
+            queries = sample_queries(ref, M, 0.1, nq, rng)
+        r = Runner(ref, queries, BASE_VARIANTS)
+        acc = attach_timing(r.accuracy_rows({"exp": "e4", "n": n, "p": 0.1, "repeat_frac": f,
+                                             "copies": len(copies)}), r.timing(tq, 3))
+        for row in acc:
+            ok_any = row["success"]
+            if copies and row["r_start"] != "":
+                off = row["start"] - max(c for c in copies if c <= row["start"])
+                for c in copies:
+                    a, b = c + off, c + off + M
+                    if max(0, min(row["r_end"], b) - max(row["r_start"], a)) >= M / 2:
+                        ok_any = 1
+            row["success_any_copy"] = ok_any
+        rows += acc
+        log(f"e4 frac={f} done")
+    return rows
+
+
 def noise_floor(quick):
     """참조와 무관한 무작위 질의의 SW 최고점. 이론 ln(mn)/λ 와 비교한다."""
     ns = [1000, 3000] if quick else [1000, 3000, 10000, 30000, 100000]
@@ -120,7 +156,8 @@ def memory(quick):
 
 
 EXPERIMENTS = {
-    "e1": e1_length, "e2": e2_mutation, "e3": e3_seed_length, "noise": noise_floor, "mem": memory,
+    "e1": e1_length, "e2": e2_mutation, "e3": e3_seed_length, "e4": e4_repeats,
+    "noise": noise_floor, "mem": memory,
 }
 
 
