@@ -109,7 +109,7 @@ class Runner:
                     "seed_in_truth": "" if seeded is None else int(seeded),
                     "r_start": hit.r_start if hit else "", "r_end": hit.r_end if hit else "",
                     "dp_cells": c.dp_cells, "kmer_lookups": c.kmer_lookups, "seed_hits": c.seed_hits,
-                    "extensions": c.extensions, "ext_steps": c.ext_steps,
+                    "masked": c.masked, "extensions": c.extensions, "ext_steps": c.ext_steps,
                     "candidates": c.candidates, "work": c.work(),
                     "index_ms": round(self.index_ms.get(k, 0.0), 3) if k else 0.0,
                 })

@@ -59,7 +59,7 @@ def _extend(q, r, i, j, k, xdrop, counter):
     return k + left_score + right_score, i - left_len, i + k + right_len
 
 
-def blast_align(q, r, index, k, xdrop=10, top=3, margin=50, counter=None):
+def blast_align(q, r, index, k, xdrop=10, top=3, margin=50, max_occ=None, counter=None):
     if counter is None:
         counter = Counter()
     m = len(q)
@@ -70,6 +70,9 @@ def blast_align(q, r, index, k, xdrop=10, top=3, margin=50, counter=None):
         counter.kmer_lookups += 1
         pos = index.get(q[i:i + k])
         if not pos:
+            continue
+        if max_occ is not None and len(pos) > max_occ:
+            counter.masked += 1
             continue
         counter.seed_hits += len(pos)
         for j in pos:
