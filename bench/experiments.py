@@ -14,9 +14,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from align import DEFAULTS, build_index, run  # noqa: E402
+from align import DEFAULTS, Counter, build_index, index_k, run  # noqa: E402
 from align.kmer_index import index_stats  # noqa: E402
-from harness import Runner, attach_timing, peak_memory, write_csv, write_env  # noqa: E402
+from harness import (Runner, attach_timing, median_time, overlap_frac, peak_memory,  # noqa: E402
+                     seed_in_truth, write_csv, write_env)
 from seqdata import (add_low_complexity, add_repeats, mutate, random_dna, read_fasta,  # noqa: E402
                      rng_for, sample_queries)
 
@@ -222,6 +223,48 @@ def e5_lambda(quick):
     return rows
 
 
+def e5_more(quick):
+    """E5 보충. 람다와 무작위의 BLAST식 검출률 차이가 진짜인지 질의를 늘려 확인한다.
+
+    SW를 돌리지 않고 휴리스틱의 성공 여부와 정답 근처 씨앗 유무만 센다.
+    """
+    real = read_fasta(LAMBDA)
+    n = len(real)
+    if quick:
+        real, n = real[:5000], 5000
+    nq = 20 if quick else 300
+    refs = {"lambda": real, "random": random_dna(n, rng_for("e5", "random"))}
+    rows = []
+    for name, ref in refs.items():
+        idx = {k: build_index(ref, k) for k in (6, 11)}
+        queries = sample_queries(ref, M, 0.25, nq, rng_for("e5more", name))
+        for qd in queries:
+            for method in ("fasta", "blast"):
+                k = index_k(method)
+                c = Counter()
+                hit = run(method, qd["seq"], ref, index=idx[k], counter=c)
+                rows.append({"exp": "e5more", "ref": name, "n": n, "p": 0.25, "method": method,
+                             "qid": qd["qid"], "success": int(overlap_frac(hit, qd["start"], qd["end"]) >= 0.5),
+                             "seed_in_truth": int(seed_in_truth(qd["seq"], idx[k], k, qd["start"], qd["end"])),
+                             "seed_hits": c.seed_hits})
+        log(f"e5more {name} done")
+    return rows
+
+
+def index_time(quick):
+    """인덱스 생성 시간만 7회씩 다시 잰다. E1 안의 3회 측정은 메모리 할당 때문에 흔들렸다."""
+    ns = [1000, 10000] if quick else [200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]
+    rows = []
+    for n in ns:
+        ref = random_dna(n, rng_for("e1", n))
+        for k in (6, 11):
+            med, lo, hi = median_time(lambda: build_index(ref, k), 7)
+            rows.append({"exp": "index", "n": n, "k": k, "ms": round(med * 1000, 4),
+                         "min_ms": round(lo * 1000, 4), "max_ms": round(hi * 1000, 4)})
+    log("index done")
+    return rows
+
+
 def kmer_stats(quick):
     """람다와 무작위 서열의 k-mer 분포 (인덱스 크기, 가장 흔한 k-mer의 등장 수)."""
     real = read_fasta(LAMBDA)
@@ -278,7 +321,7 @@ def memory(quick):
 EXPERIMENTS = {
     "e1": e1_length, "e2": e2_mutation, "e3": e3_seed_length, "e4": e4_repeats,
     "e4b": e4b_low_complexity, "e4c": e4c_worst_case, "e4d": e4d_homopolymer, "e5": e5_lambda,
-    "kmer": kmer_stats, "noise": noise_floor, "mem": memory,
+    "e5more": e5_more, "index": index_time, "kmer": kmer_stats, "noise": noise_floor, "mem": memory,
 }
 
 

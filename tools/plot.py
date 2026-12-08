@@ -118,6 +118,14 @@ def fig_e1():
             "succ": sum(int(r["success"]) for r in rs) / len(rs),
         }
 
+    idx_rows = load("index")
+    if idx_rows:  # 인덱스 시간은 7회씩 따로 잰 값으로 바꾼다
+        idx_ms = {(int(r["k"]), int(r["n"])): float(r["ms"]) for r in idx_rows}
+        for (method, n), st in stat.items():
+            k = {"fasta": 6, "blast": 11}.get(method)
+            if k and (k, n) in idx_ms:
+                st["index"] = idx_ms[(k, n)]
+
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.0))
     note("## E1 참조 길이")
     note("| n | " + " | ".join(f"{m} 질의 ms" for m in STYLE) + " | fasta 인덱스 ms | blast 인덱스 ms |")
@@ -440,6 +448,25 @@ def table_e4d():
     note("")
 
 
+def e5_more_summary():
+    rows = load("e5more")
+    if not rows:
+        return
+    note("## E5 보충 (p = 0.25, 질의 300개, SW 없이)")
+    for m in ("fasta", "blast"):
+        res = {}
+        for ref in ("lambda", "random"):
+            rs = [r for r in rows if r["method"] == m and r["ref"] == ref]
+            res[ref] = (sum(int(r["success"]) for r in rs), len(rs))
+            note(f"- {m} {ref}: 검출 {res[ref][0]}/{res[ref][1]} = {res[ref][0] / res[ref][1]:.3f}, "
+                 f"씨앗 있음 {sum(int(r['seed_in_truth']) for r in rs) / len(rs):.3f}")
+        (k1, n1), (k2, n2) = res["lambda"], res["random"]
+        pp = (k1 + k2) / (n1 + n2)
+        se = math.sqrt(pp * (1 - pp) * (1 / n1 + 1 / n2))
+        note(f"- {m} 차이 z = {(k1 / n1 - k2 / n2) / se:.2f}")
+    note("")
+
+
 # ---------------------------------------------------------------- E5, k-mer, 메모리
 def fig_e5():
     rows = load("e5")
@@ -519,7 +546,7 @@ def main():
     ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
     args = ap.parse_args()
     RES, FIG = args.results, args.figures
-    for fn in (fig_e1, fig_e2, fig_e3, fig_e4, table_e4d, fig_e5, fig_mem):
+    for fn in (fig_e1, fig_e2, fig_e3, fig_e4, table_e4d, fig_e5, e5_more_summary, fig_mem):
         fn()
     with open(os.path.join(RES, "summary.md"), "w") as f:
         f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")
