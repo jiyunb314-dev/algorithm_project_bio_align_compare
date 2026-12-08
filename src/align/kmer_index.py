@@ -13,3 +13,13 @@ def build_index(r, k):
     for j in range(len(r) - k + 1):
         idx[r[j:j + k]].append(j)
     return dict(idx)
+
+
+def index_stats(idx):
+    """인덱스 크기 확인용: 서로 다른 k-mer 수, 전체 위치 수, 가장 흔한 k-mer의 등장 수."""
+    sizes = [len(v) for v in idx.values()]
+    return {
+        "distinct": len(sizes),
+        "positions": sum(sizes),
+        "max_occ": max(sizes) if sizes else 0,
+    }

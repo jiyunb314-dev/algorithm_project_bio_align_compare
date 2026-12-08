@@ -118,6 +118,14 @@ def fig_e1():
             "succ": sum(int(r["success"]) for r in rs) / len(rs),
         }
 
+    idx_rows = load("index")
+    if idx_rows:  # 인덱스 시간은 7회씩 따로 잰 값으로 바꾼다
+        idx_ms = {(int(r["k"]), int(r["n"])): float(r["ms"]) for r in idx_rows}
+        for (method, n), st in stat.items():
+            k = {"fasta": 6, "blast": 11}.get(method)
+            if k and (k, n) in idx_ms:
+                st["index"] = idx_ms[(k, n)]
+
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.0))
     note("## E1 참조 길이")
     note("| n | " + " | ".join(f"{m} 질의 ms" for m in STYLE) + " | fasta 인덱스 ms | blast 인덱스 ms |")
@@ -440,7 +448,71 @@ def table_e4d():
     note("")
 
 
-# ---------------------------------------------------------------- 메모리
+def e5_more_summary():
+    rows = load("e5more")
+    if not rows:
+        return
+    note("## E5 보충 (p = 0.25, 질의 300개, SW 없이)")
+    for m in ("fasta", "blast"):
+        res = {}
+        for ref in ("lambda", "random"):
+            rs = [r for r in rows if r["method"] == m and r["ref"] == ref]
+            res[ref] = (sum(int(r["success"]) for r in rs), len(rs))
+            note(f"- {m} {ref}: 검출 {res[ref][0]}/{res[ref][1]} = {res[ref][0] / res[ref][1]:.3f}, "
+                 f"씨앗 있음 {sum(int(r['seed_in_truth']) for r in rs) / len(rs):.3f}")
+        (k1, n1), (k2, n2) = res["lambda"], res["random"]
+        pp = (k1 + k2) / (n1 + n2)
+        se = math.sqrt(pp * (1 - pp) * (1 / n1 + 1 / n2))
+        note(f"- {m} 차이 z = {(k1 / n1 - k2 / n2) / se:.2f}")
+    note("")
+
+
+# ---------------------------------------------------------------- E5, k-mer, 메모리
+def fig_e5():
+    rows = load("e5")
+    km = load("kmer")
+    if rows:
+        note("## E5 람다 파지 vs 같은 길이 무작위")
+        note("| 참조 | p | 방식 | 검출 | 시간 ms | 씨앗 | 작업 | 점수비 |")
+        note("|" + "---|" * 8)
+        for ref in ("lambda", "random"):
+            for p in (0.1, 0.25):
+                for m in STYLE:
+                    rs = [r for r in rows if r["ref"] == ref and float(r["p"]) == p and r["method"] == m]
+                    if not rs:
+                        continue
+                    note(f"| {ref} | {p} | {m} | {sum(int(r['success']) for r in rs) / len(rs):.2f} | "
+                         f"{statistics.median(num(r['time_ms']) for r in rs if r['time_ms'] != ''):.2f} | "
+                         f"{statistics.median(num(r['seed_hits']) for r in rs):.0f} | "
+                         f"{statistics.median(num(r['work']) for r in rs):.0f} | "
+                         f"{statistics.mean(num(r['ratio']) or 0 for r in rs):.3f} |")
+        note("")
+    if km:
+        fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.2))
+        ks = sorted({int(r["k"]) for r in km})
+        note("k-mer 분포 (lambda / random):")
+        for ref, ls, color in (("lambda", "-", "#257de0"), ("random", "--", MUTED)):
+            mo = [int(next(r for r in km if r["ref"] == ref and int(r["k"]) == k)["max_occ"]) for k in ks]
+            dist = [int(next(r for r in km if r["ref"] == ref and int(r["k"]) == k)["distinct"]) for k in ks]
+            sh = [float(next(r for r in km if r["ref"] == ref and int(r["k"]) == k)["self_hits"]) for k in ks]
+            axes[0].plot(ks, mo, marker="o", ls=ls, color=color, label=ref)
+            axes[1].plot(ks, sh, marker="o", ls=ls, color=color, label=ref)
+            note(f"- {ref}: max_occ " + ", ".join(f"k{k}:{v}" for k, v in zip(ks, mo)))
+            note(f"- {ref}: distinct " + ", ".join(f"k{k}:{v}" for k, v in zip(ks, dist)))
+            note(f"- {ref}: Σc²/N " + ", ".join(f"k{k}:{v:.3f}" for k, v in zip(ks, sh)))
+        axes[0].set_yscale("log")
+        axes[0].set_ylabel("occurrences of the most common k-mer (log)")
+        axes[0].set_title("Most common k-mer")
+        axes[1].set_yscale("log")
+        axes[1].set_ylabel("expected hits per looked-up k-mer, Σc²/N (log)")
+        axes[1].set_title("Hits returned by one index lookup")
+        for ax in axes:
+            ax.set_xlabel("k")
+            ax.legend()
+        save(fig, "e5_kmer")
+        note("")
+
+
 def fig_mem():
     rows = load("mem")
     if not rows:
@@ -474,7 +546,7 @@ def main():
     ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
     args = ap.parse_args()
     RES, FIG = args.results, args.figures
-    for fn in (fig_e1, fig_e2, fig_e3, fig_e4, table_e4d, fig_mem):
+    for fn in (fig_e1, fig_e2, fig_e3, fig_e4, table_e4d, fig_e5, e5_more_summary, fig_mem):
         fn()
     with open(os.path.join(RES, "summary.md"), "w") as f:
         f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")
