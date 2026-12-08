@@ -20,12 +20,13 @@ GitHub Codespaces에서 저장소를 열면 터미널이 곧 실습 컨테이너
 ```sh
 make test      # 유닛 테스트
 make demo      # 세 방식으로 질의 하나를 정렬해 결과와 작업량을 나란히 보여 준다
-make quick     # 실험을 작은 크기로 빠르게 (결과는 /tmp/quick)
-make results   # 실험 → results/*.csv
+make quick     # 모든 실험을 작은 크기로 돌리고 그래프까지 (결과는 /tmp/quick)
+make results   # 모든 실험 → results/*.csv
+make figures   # results/*.csv → figures/*.png 와 results/summary.md
 ```
 
 참조 길이나 변이율을 바꿔 보려면 `PYTHONPATH=src python3 tools/demo.py --n 20000 --p 0.2`처럼
-실행한다. 실험 하나만 돌리려면 `PYTHONPATH=src python3 bench/experiments.py e1`처럼 이름을 준다.
+실행한다. 실험 일부만 돌리려면 `make results EXP="e1 e2"`처럼 이름을 준다.
 
 ## 실험
 

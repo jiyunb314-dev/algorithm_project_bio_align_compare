@@ -20,6 +20,12 @@
       "type": "shell",
       "command": "make quick",
       "problemMatcher": []
+    },
+    {
+      "label": "make figures",
+      "type": "shell",
+      "command": "make figures",
+      "problemMatcher": []
     }
   ]
 }

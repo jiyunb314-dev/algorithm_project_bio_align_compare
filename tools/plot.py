@@ -1,0 +1,348 @@
+"""results/*.csv → figures/*.png 그래프와 results/summary.md 요약 수치.
+
+    python3 tools/plot.py
+    python3 tools/plot.py --results /tmp/quick --figures /tmp/quick/figures
+
+matplotlib만 쓴다 (Dockerfile에 python3-matplotlib을 넣었다). 측정을 다시 하지
+않고 CSV만 읽으므로 몇 초면 끝난다. 방식마다 색과 모양을 고정했다.
+"""
+
+import argparse
+import csv
+import math
+import os
+import statistics
+import sys
+from collections import defaultdict
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+from theory import ka_lambda, noise_floor, seed_prob  # noqa: E402
+
+RES = os.path.join(ROOT, "results")
+FIG = os.path.join(ROOT, "figures")
+
+STYLE = {  # 방식 → (이름, 색, 마커)
+    "sw": ("Smith-Waterman", "#257de0", "o"),
+    "fasta": ("FASTA-like (k=6)", "#f47230", "s"),
+    "blast": ("BLAST-like (k=11)", "#00b894", "^"),
+}
+INK, MUTED, GRID = "#191919", "#666666", "#e3e3e3"
+REASON = {  # 실패 원인 → (이름, 색)
+    "ok": ("found", "#d0d0d0"),
+    "lost": ("seed but lost", "#ee7fac"),
+    "no_seed": ("no seed near truth", "#f2a600"),
+    "noise": ("optimum elsewhere", "#6a4ce2"),
+}
+
+plt.rcParams.update({
+    "font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9, "axes.edgecolor": "#999999",
+    "axes.labelcolor": INK, "xtick.color": MUTED, "ytick.color": MUTED, "axes.grid": True,
+    "grid.color": GRID, "grid.linewidth": 0.6, "axes.spines.top": False, "axes.spines.right": False,
+    "legend.frameon": False, "legend.fontsize": 8, "lines.linewidth": 1.8, "lines.markersize": 5,
+    "savefig.dpi": 200, "savefig.bbox": "tight",
+})
+
+SUMMARY = []
+
+
+def note(line=""):
+    SUMMARY.append(line)
+
+
+def load(name):
+    path = os.path.join(RES, f"{name}.csv")
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return list(csv.DictReader(f))
+
+
+def num(x):
+    return float(x) if x not in ("", None) else None
+
+
+def wilson(k, n, z=1.96):
+    if n == 0:
+        return 0.0, 0.0, 0.0
+    p = k / n
+    den = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / den
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return p, max(0.0, c - h), min(1.0, c + h)
+
+
+def slope(xs, ys):
+    if len(xs) < 2:  # 축소판(--quick)은 점이 하나뿐일 수 있다
+        return float("nan")
+    a, _ = np.polyfit(np.log10(xs), np.log10(ys), 1)
+    return a
+
+
+def save(fig, name):
+    os.makedirs(FIG, exist_ok=True)
+    fig.savefig(os.path.join(FIG, f"{name}.png"))
+    plt.close(fig)
+
+
+def group(rows, *keys):
+    out = defaultdict(list)
+    for r in rows:
+        out[tuple(r[k] for k in keys)].append(r)
+    return out
+
+
+# ---------------------------------------------------------------- E1
+def fig_e1():
+    rows = load("e1")
+    if not rows:
+        return
+    g = group(rows, "method", "n")
+    ns = sorted({int(r["n"]) for r in rows})
+    stat = {}
+    for (method, n), rs in g.items():
+        t = [num(r["time_ms"]) for r in rs if r["time_ms"] != ""]
+        stat[(method, int(n))] = {
+            "time": statistics.median(t),
+            "index": num(rs[0]["index_ms"]) or 0.0,
+            "work": statistics.median(num(r["work"]) for r in rs),
+            "cells": statistics.median(num(r["dp_cells"]) for r in rs),
+            "seeds": statistics.median(num(r["seed_hits"]) for r in rs),
+            "succ": sum(int(r["success"]) for r in rs) / len(rs),
+        }
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.0))
+    note("## E1 참조 길이")
+    note("| n | " + " | ".join(f"{m} 질의 ms" for m in STYLE) + " | fasta 인덱스 ms | blast 인덱스 ms |")
+    note("|" + "---|" * 6)
+    for n in ns:
+        note(f"| {n} | " + " | ".join(f"{stat[(m, n)]['time']:.3f}" for m in STYLE) +
+             f" | {stat[('fasta', n)]['index']:.3f} | {stat[('blast', n)]['index']:.3f} |")
+    for m, (label, color, mk) in STYLE.items():
+        t = [stat[(m, n)]["time"] for n in ns]
+        big = [n for n in ns if n >= 5000]
+        s = slope(big, [stat[(m, n)]["time"] for n in big])
+        axes[0].plot(ns, t, marker=mk, color=color, label=f"{label}  slope {s:.2f}")
+        if m != "sw":
+            tot = [stat[(m, n)]["time"] + stat[(m, n)]["index"] for n in ns]
+            s2 = slope(big, [stat[(m, n)]["time"] + stat[(m, n)]["index"] for n in big])
+            axes[0].plot(ns, tot, ls="--", color=color, lw=1.2, label=f"  + index build  slope {s2:.2f}")
+            note(f"- {m} 질의 기울기(n≥5k) {s:.2f}, 인덱스 포함 {s2:.2f}")
+        else:
+            note(f"- sw 기울기(n≥5k) {s:.2f}")
+        w = [stat[(m, n)]["work"] for n in ns]
+        sw_ = slope(big, [stat[(m, n)]["work"] for n in big])
+        axes[1].plot(ns, w, marker=mk, color=color, label=f"{label}  slope {sw_:.2f}")
+        note(f"- {m} 작업량 기울기(n≥5k) {sw_:.2f}, 정확도 " +
+             ", ".join(f"{n}:{stat[(m, n)]['succ']:.2f}" for n in ns))
+    for ax in axes:
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlabel("reference length n (log)")
+    axes[0].set_ylabel("time per query, median (ms, log)")
+    axes[0].set_title("Query time vs n (m = 200, p = 0.1)")
+    axes[1].set_ylabel("work units per query (log)")
+    axes[1].set_title("Machine-independent work vs n")
+    axes[0].legend(loc="upper left")
+    axes[1].legend(loc="upper left")
+    save(fig, "e1_scaling")
+
+    # 작은 n: SW 대비 비율 (같은 질의끼리 짝지어 비교)
+    small = [n for n in ns if n <= 2000]
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 2.8))
+    note("")
+    note("작은 n, 같은 질의끼리 SW 대비 비율 (총시간 = 질의 + 인덱스):")
+    for m in ("fasta", "blast"):
+        label, color, mk = STYLE[m]
+        med_t, lo_t, hi_t, cell_r = [], [], [], []
+        for n in small:
+            sw_t = {r["qid"]: num(r["time_ms"]) for r in rows
+                    if r["method"] == "sw" and int(r["n"]) == n and r["time_ms"] != ""}
+            sw_c = {r["qid"]: num(r["dp_cells"]) for r in rows if r["method"] == "sw" and int(r["n"]) == n}
+            mine = [r for r in rows if r["method"] == m and int(r["n"]) == n]
+            ratios = [(num(r["time_ms"]) + stat[(m, n)]["index"]) / sw_t[r["qid"]]
+                      for r in mine if r["time_ms"] != ""]
+            med = statistics.median(ratios)
+            med_t.append(med)
+            lo_t.append(med - min(ratios))
+            hi_t.append(max(ratios) - med)
+            cell_r.append(statistics.median(num(r["dp_cells"]) / sw_c[r["qid"]] for r in mine))
+            note(f"- {m} n={n}: 시간비 중앙값 {med:.3f} (최소 {min(ratios):.3f}, 최대 {max(ratios):.3f}, "
+                 f"SW보다 느린 질의 {sum(x > 1 for x in ratios)}/{len(ratios)}), DP칸 비 {cell_r[-1]:.3f}")
+        axes[0].errorbar(small, med_t, yerr=[lo_t, hi_t], marker=mk, color=color, capsize=2, label=label)
+        axes[1].plot(small, cell_r, marker=mk, color=color, label=label)
+    for ax in axes:
+        ax.axhline(1.0, color=STYLE["sw"][1], lw=1.2, ls="--")
+        ax.text(2000, 1.03, "Smith-Waterman = 1", color=STYLE["sw"][1], ha="right", va="bottom", fontsize=8)
+        ax.set_xlabel("reference length n")
+        ax.set_ylim(0, 1.25)
+        ax.legend(loc="center right")
+    axes[0].set_ylabel("time ÷ SW time (same query)")
+    axes[0].set_title("Small n: total time relative to SW (median, min–max of 10)")
+    axes[1].set_ylabel("DP cells ÷ SW cells")
+    axes[1].set_title("Small n: DP cells relative to SW")
+    save(fig, "e1_small_n")
+    note("")
+
+
+# ---------------------------------------------------------------- E2 + 잡음 바닥
+def fig_e2():
+    rows = load("e2")
+    if not rows:
+        return
+    ps = sorted({float(r["p"]) for r in rows})
+    fig, ax = plt.subplots(figsize=(6.0, 3.0))
+    note("## E2 변이율")
+    note("| p | sw | fasta | blast | blast 씨앗 있음 | 이론(치환만) | fasta 점수비 | blast 점수비 |")
+    note("|" + "---|" * 8)
+    table = {}
+    for m, (label, color, mk) in STYLE.items():
+        ys, lo, hi = [], [], []
+        for p in ps:
+            rs = [r for r in rows if r["method"] == m and float(r["p"]) == p]
+            k = sum(int(r["success"]) for r in rs)
+            c, a, b = wilson(k, len(rs))
+            ys.append(c)
+            lo.append(max(0.0, c - a))   # 반올림 오차로 아주 작은 음수가 나오지 않게
+            hi.append(max(0.0, b - c))
+            table.setdefault(p, {})[m] = c
+            if m != "sw":
+                ratios = [num(r["ratio"]) or 0.0 for r in rs]
+                table[p][m + "_ratio"] = statistics.mean(ratios)
+            if m == "blast":
+                table[p]["seed"] = sum(int(r["seed_in_truth"]) for r in rs) / len(rs)
+        ax.errorbar(ps, ys, yerr=[lo, hi], marker=mk, color=color, capsize=2, label=label)
+    theo = [seed_prob(200, 11, 1 - p) for p in ps]
+    seed = [table[p]["seed"] for p in ps]
+    ax.plot(ps, seed, ls=":", color=STYLE["blast"][1], lw=1.4, label="seed present near truth (k=11, measured)")
+    ax.plot(ps, theo, ls="--", color=MUTED, lw=1.2, label="seed probability, substitutions only (theory)")
+    for p, t in zip(ps, theo):
+        note(f"| {p:.2f} | {table[p]['sw']:.2f} | {table[p]['fasta']:.2f} | {table[p]['blast']:.2f} | "
+             f"{table[p]['seed']:.2f} | {t:.3f} | {table[p]['fasta_ratio']:.3f} | {table[p]['blast_ratio']:.3f} |")
+    ax.set_xlabel("substitution rate p (indels p/10 each)")
+    ax.set_ylabel("detection rate (≥50% overlap), 95% CI")
+    ax.set_title("Detection vs mutation rate (n = 10,000, 100 queries per p)")
+    ax.set_ylim(-0.03, 1.05)
+    ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    save(fig, "e2_detection")
+
+    # 실패 원인
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 2.8), sharey=True)
+    note("")
+    note("실패 원인 (질의 수):")
+    for ax, m in zip(axes, ("fasta", "blast")):
+        bottom = np.zeros(len(ps))
+        per_p = np.array([sum(1 for r in rows if r["method"] == m and float(r["p"]) == p) for p in ps])
+        for reason, (label, color) in REASON.items():
+            vals = np.array([sum(1 for r in rows if r["method"] == m and float(r["p"]) == p
+                                 and r["reason"] == reason) for p in ps], dtype=float)
+            vals /= per_p
+            ax.bar(ps, vals, width=0.04, bottom=bottom, color=color, label=label,
+                   edgecolor="white", linewidth=0.8)
+            bottom += vals
+        ax.set_title(f"{STYLE[m][0]}: why queries were missed")
+        ax.set_xlabel("substitution rate p")
+        for p in ps:
+            note(f"- {m} p={p:.2f}: " + ", ".join(
+                f"{reason} {sum(1 for r in rows if r['method'] == m and float(r['p']) == p and r['reason'] == reason)}"
+                for reason in REASON))
+    axes[0].set_ylabel("share of queries")
+    handles, labels = axes[1].get_legend_handles_labels()
+    fig.subplots_adjust(bottom=0.27)
+    fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=8, bbox_to_anchor=(0.5, 0.0))
+    save(fig, "e2_reasons")
+
+    # SW 정답 점수와 무작위 최고점
+    noise = load("noise")
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 2.9))
+    if noise:
+        nn = sorted({int(r["n"]) for r in noise})
+        mean = [statistics.mean(float(r["score"]) for r in noise if int(r["n"]) == n) for n in nn]
+        mx = [max(float(r["score"]) for r in noise if int(r["n"]) == n) for n in nn]
+        mn = [min(float(r["score"]) for r in noise if int(r["n"]) == n) for n in nn]
+        lam = ka_lambda()
+        theory = [noise_floor(200, n, lam) for n in nn]
+        a, b = np.polyfit(np.log(nn), mean, 1)
+        axes[0].fill_between(nn, mn, mx, color=STYLE["sw"][1], alpha=0.15, lw=0, label="min–max of 30 queries")
+        axes[0].plot(nn, mean, marker="o", color=STYLE["sw"][1], label=f"mean (fit slope {a:.2f} per ln n)")
+        axes[0].plot(nn, theory, ls="--", color=MUTED, label=f"ln(mn)/λ, λ = ln 3 (slope {1 / lam:.2f})")
+        axes[0].set_xscale("log")
+        axes[0].set_xlabel("reference length n (log)")
+        axes[0].set_ylabel("best local score of a random query")
+        axes[0].set_title("Noise floor: unrelated 200-bp query")
+        axes[0].legend(loc="upper left")
+        note("")
+        note("## 잡음 바닥")
+        for n, me, lo_, hi_, th in zip(nn, mean, mn, mx, theory):
+            note(f"- n={n}: 평균 {me:.1f}, 최소 {lo_:.0f}, 최대 {hi_:.0f}, 이론 {th:.1f}")
+        note(f"- 평균 ~ a·ln n + b: a = {a:.3f} (이론 1/λ = {1 / lam:.3f})")
+    sw = [r for r in rows if r["method"] == "sw"]
+    sc_mean = [statistics.mean(float(r["sw_score"]) for r in sw if float(r["p"]) == p) for p in ps]
+    sc_sd = [statistics.pstdev(float(r["sw_score"]) for r in sw if float(r["p"]) == p) for p in ps]
+    axes[1].errorbar(ps, sc_mean, yerr=sc_sd, marker="o", color=STYLE["sw"][1], capsize=2,
+                     label="SW score, true queries (mean ± sd)")
+    if noise:
+        n10 = [float(r["score"]) for r in noise if int(r["n"]) == 10000]
+        if n10:
+            axes[1].axhspan(min(n10), max(n10), color=MUTED, alpha=0.18, lw=0,
+                            label="random best score, n = 10,000")
+    axes[1].set_xlabel("substitution rate p")
+    axes[1].set_ylabel("local alignment score")
+    axes[1].set_title("True signal meets the noise floor")
+    axes[1].legend(loc="upper right")
+    save(fig, "e2_noise")
+    note("")
+    note("SW 점수 평균(p): " + ", ".join(f"{p:.2f}:{s:.1f}" for p, s in zip(ps, sc_mean)))
+    note("")
+
+
+# ---------------------------------------------------------------- 메모리
+def fig_mem():
+    rows = load("mem")
+    if not rows:
+        return
+    ns = sorted({int(r["n"]) for r in rows})
+    fig, ax = plt.subplots(figsize=(5.6, 3.4))
+    note("## 메모리 (MB)")
+    for m, (label, color, mk) in STYLE.items():
+        q = [int(next(r for r in rows if r["method"] == m and int(r["n"]) == n)["query_bytes"]) / 1e6 for n in ns]
+        ax.plot(ns, q, marker=mk, color=color, label=f"{label}: query")
+        if m != "sw":
+            ix = [int(next(r for r in rows if r["method"] == m and int(r["n"]) == n)["index_bytes"]) / 1e6
+                  for n in ns]
+            ax.plot(ns, ix, marker=mk, ls="--", color=color, label=f"{label}: index")
+            note(f"- {m} 인덱스 " + ", ".join(f"{n}:{v:.2f}" for n, v in zip(ns, ix)))
+        note(f"- {m} 질의 " + ", ".join(f"{n}:{v:.2f}" for n, v in zip(ns, q)))
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("reference length n (log)")
+    ax.set_ylabel("peak extra memory (MB, log)")
+    ax.set_title("Memory (tracemalloc, separate run)")
+    ax.legend(fontsize=7.5)
+    save(fig, "memory")
+    note("")
+
+
+def main():
+    global RES, FIG
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--results", default=RES, help="CSV를 읽을 폴더 (summary.md도 여기에 쓴다)")
+    ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
+    args = ap.parse_args()
+    RES, FIG = args.results, args.figures
+    for fn in (fig_e1, fig_e2, fig_mem):
+        fn()
+    with open(os.path.join(RES, "summary.md"), "w") as f:
+        f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")
+    print(f"{os.path.relpath(FIG)}/ 와 {os.path.relpath(RES)}/summary.md 를 다시 만들었다")
+
+
+if __name__ == "__main__":
+    main()

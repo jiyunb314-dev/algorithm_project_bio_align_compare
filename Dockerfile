@@ -9,9 +9,10 @@ FROM debian:trixie-slim
 # gdb: 포인터가 어디를 가리키는지 직접 들여다볼 때
 # python3: 같은 알고리즘의 두 번째 구현
 # git, less: Codespaces 터미널에서 저장소를 다루려면 컨테이너 안에도 있어야 한다
+# python3-matplotlib: 그래프 그리기에만 쓴다 (정렬 알고리즘은 표준 모듈만 사용)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       build-essential gdb python3 git less ca-certificates \
+       build-essential gdb python3 python3-matplotlib git less ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
