@@ -268,6 +268,41 @@ def e5_more(quick):
     return rows
 
 
+def e6_hsp_threshold(quick):
+    """E6 BLAST식 개선: 확장 점수가 min_hsp보다 낮은 HSP는 창 정렬하지 않는다.
+
+    E1에서 n이 커질수록 BLAST식이 느려진 원인은 우연한 씨앗이 만든 HSP까지 상위 3개에 들어가
+    창 정렬을 한 것이었다. theory.random_hsps로 보면 n = 100,000에서 그런 HSP는 질의당 3.4개지만
+    16점 이상은 0.03개다. SW 없이 휴리스틱 결과와 정답 근처 씨앗 유무만 센다.
+    """
+    ns = [2000, 10000] if quick else [10000, 100000]
+    ps = [0.1, 0.3] if quick else [0.1, 0.2, 0.3]
+    ts = [0, 16] if quick else [0, 13, 16, 20, 25]
+    nq, tq = (5, 2) if quick else (50, 10)
+    rows = []
+    for n in ns:
+        ref = random_dna(n, rng_for("e6", n))
+        for p in ps:
+            queries = sample_queries(ref, M, p, nq, rng_for("e6", n, p))
+            variants = [(f"t{t}", "blast", {"min_hsp": t or None}) for t in ts]
+            r = Runner(ref, queries, variants)
+            idx = r.index(11)
+            acc = []
+            for name, method, params in variants:
+                for qd in queries:
+                    c = Counter()
+                    hit = run(method, qd["seq"], ref, index=idx, counter=c, **params)
+                    acc.append({"exp": "e6", "n": n, "p": p, "variant": name, "min_hsp": params["min_hsp"] or 0,
+                                "qid": qd["qid"], "success": int(overlap_frac(hit, qd["start"], qd["end"]) >= 0.5),
+                                "seed_in_truth": int(seed_in_truth(qd["seq"], idx, 11, qd["start"], qd["end"])),
+                                "score": hit.score if hit else 0, "best_hsp": c.extra.get("best_hsp", ""),
+                                "candidates": c.candidates, "dp_cells": c.dp_cells, "seed_hits": c.seed_hits,
+                                "work": c.work()})
+            rows += attach_timing(acc, r.timing(tq, 5))
+            log(f"e6 n={n} p={p} done")
+    return rows
+
+
 def index_time(quick):
     """인덱스 생성 시간만 7회씩 다시 잰다. E1 안의 3회 측정은 메모리 할당 때문에 흔들렸다."""
     ns = [1000, 10000] if quick else [200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]
@@ -338,8 +373,8 @@ def memory(quick):
 EXPERIMENTS = {
     "e1": e1_length, "e2": e2_mutation, "e2b": e2b_noise_vs_length, "e3": e3_seed_length,
     "e4": e4_repeats, "e4b": e4b_low_complexity, "e4c": e4c_worst_case, "e4d": e4d_homopolymer,
-    "e5": e5_lambda, "e5more": e5_more, "index": index_time, "kmer": kmer_stats,
-    "noise": noise_floor, "mem": memory,
+    "e5": e5_lambda, "e5more": e5_more, "e6": e6_hsp_threshold, "index": index_time,
+    "kmer": kmer_stats, "noise": noise_floor, "mem": memory,
 }
 
 

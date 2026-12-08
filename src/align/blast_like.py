@@ -4,6 +4,7 @@
 2) 씨앗에서 갭 없이 양쪽으로 늘리다가, 점수가 지금까지 최고점보다 xdrop 이상
    떨어지면 멈춘다 (X-drop). 이미 확장한 구간 안의 씨앗은 건너뛴다
 3) 점수가 높은 확장(HSP) top개를 골라, 그 대각선 주변 창에서 Smith-Waterman
+   min_hsp를 주면 점수가 그보다 낮은 HSP는 창 정렬을 하지 않는다 (가장 높은 하나는 남긴다)
 
 실제 blastn은 2단계 뒤에 갭을 허용하는 X-drop 확장을 하고, E-value로 결과를
 거르며, DUST로 저복잡도 구간을 가린다. 여기서는 3단계를 창 안의 SW로 대신했다.
@@ -59,7 +60,7 @@ def _extend(q, r, i, j, k, xdrop, counter):
     return k + left_score + right_score, i - left_len, i + k + right_len
 
 
-def blast_align(q, r, index, k, xdrop=10, top=3, margin=50, max_occ=None, counter=None):
+def blast_align(q, r, index, k, xdrop=10, top=3, margin=50, max_occ=None, min_hsp=None, counter=None):
     if counter is None:
         counter = Counter()
     m = len(q)
@@ -90,6 +91,9 @@ def blast_align(q, r, index, k, xdrop=10, top=3, margin=50, max_occ=None, counte
     counter.extra["best_hsp"] = hsps[0][0]
     chosen = []
     for score, qs, qe, d in hsps:
+        # 최고 HSP까지 버리면 변이가 많은 질의는 결과가 아예 없어지므로 하나는 남긴다
+        if chosen and min_hsp is not None and score < min_hsp:
+            break
         if any(abs(d - e) <= margin for e in chosen):
             continue
         chosen.append(d)

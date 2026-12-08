@@ -16,7 +16,7 @@ from align.blast_like import _extend
 from align.scoring import GAP, score_alignment, sub
 from align.sw import banded_sw, smith_waterman
 from seqdata import mutate, random_dna, rng_for, sample_queries
-from theory import ka_lambda, random_hits, seed_prob
+from theory import ka_lambda, random_hits, random_hsp_tail, seed_prob
 
 
 def brute_local_score(q, r):
@@ -187,6 +187,19 @@ class BlastExtensionTest(unittest.TestCase):
         self.assertIsNone(run("blast", q, r))
         self.assertIsNone(run("fasta", q, r))
 
+    def test_min_hsp_skips_weak_candidates(self):
+        ref = random_dna(20000, random.Random(2))
+        q = ref[5000:5200]
+        # 질의 일부 12bp를 다른 곳에 심어 점수가 낮은 가짜 HSP를 만든다
+        ref = ref[:15000] + q[50:62] + ref[15012:]
+        idx = build_index(ref, 11)
+        c0, c1 = Counter(), Counter()
+        h0 = run("blast", q, ref, index=idx, counter=c0)
+        h1 = run("blast", q, ref, index=idx, counter=c1, min_hsp=16)
+        self.assertGreaterEqual(c0.candidates, 2)
+        self.assertEqual(c1.candidates, 1)
+        self.assertEqual((h1.score, h1.r_start, h1.r_end), (h0.score, h0.r_start, h0.r_end))
+
 
 class DataAndTheoryTest(unittest.TestCase):
     def test_mutate_without_mutation_is_identity(self):
@@ -205,6 +218,21 @@ class DataAndTheoryTest(unittest.TestCase):
         a = sample_queries(ref, 200, 0.1, 5, rng_for("t", "q"))
         b = sample_queries(ref, 200, 0.1, 5, rng_for("t", "q"))
         self.assertEqual(a, b)
+
+    def test_random_hsp_tail_matches_simulation(self):
+        rng = random.Random(7)
+        n = 5000
+        scores = []
+        for _ in range(n):
+            seed = random_dna(11, rng)
+            left = random_dna(40, rng)
+            # 맨 왼쪽 씨앗만 늘리므로 바로 앞 칸은 불일치로 만든다
+            other = random_dna(39, rng) + rng.choice([b for b in "ACGT" if b != left[-1]])
+            q = left + seed + random_dna(40, rng)
+            r = other + seed + random_dna(40, rng)
+            scores.append(_extend(q, r, 40, 40, 11, 10, Counter())[0])
+        for t, delta in ((13, 0.02), (14, 0.015)):
+            self.assertAlmostEqual(sum(x >= t for x in scores) / n, random_hsp_tail(t), delta=delta)
 
     def test_seed_prob_matches_enumeration(self):
         for L, k, q in [(6, 3, 0.7), (8, 2, 0.5), (7, 4, 0.9)]:
