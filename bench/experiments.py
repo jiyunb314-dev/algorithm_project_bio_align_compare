@@ -68,6 +68,23 @@ def e2_mutation(quick):
     return rows
 
 
+def e2b_noise_vs_length(quick):
+    """E2b 같은 변이율이라도 참조가 길면 SW가 더 일찍 놓치는지 (잡음 바닥이 ln n에 따라 오르므로)."""
+    ns = [1000, 3000] if quick else [1000, 10000, 100000]
+    ps = [0.45] if quick else [0.40, 0.45]
+    nq = 5 if quick else 50
+    rows = []
+    for n in ns:
+        rng = rng_for("e2b", n)
+        ref = random_dna(n, rng)
+        for p in ps:
+            queries = sample_queries(ref, M, p, nq, rng_for("e2b", n, p))
+            r = Runner(ref, queries, [("sw", "sw", {})])
+            rows += r.accuracy_rows({"exp": "e2b", "n": n, "p": p})
+            log(f"e2b n={n} p={p} done")
+    return rows
+
+
 def e3_seed_length(quick):
     """E3 씨앗 길이 k. SW 결과는 k와 무관하므로 p마다 한 번만 계산해 재사용한다."""
     ks = [4, 8, 12] if quick else list(range(4, 15))
@@ -319,9 +336,10 @@ def memory(quick):
 
 
 EXPERIMENTS = {
-    "e1": e1_length, "e2": e2_mutation, "e3": e3_seed_length, "e4": e4_repeats,
-    "e4b": e4b_low_complexity, "e4c": e4c_worst_case, "e4d": e4d_homopolymer, "e5": e5_lambda,
-    "e5more": e5_more, "index": index_time, "kmer": kmer_stats, "noise": noise_floor, "mem": memory,
+    "e1": e1_length, "e2": e2_mutation, "e2b": e2b_noise_vs_length, "e3": e3_seed_length,
+    "e4": e4_repeats, "e4b": e4b_low_complexity, "e4c": e4c_worst_case, "e4d": e4d_homopolymer,
+    "e5": e5_lambda, "e5more": e5_more, "index": index_time, "kmer": kmer_stats,
+    "noise": noise_floor, "mem": memory,
 }
 
 
