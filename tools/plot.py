@@ -303,6 +303,42 @@ def fig_e2():
     note("")
 
 
+# ---------------------------------------------------------------- E3
+def fig_e3():
+    rows = load("e3")
+    if not rows:
+        return
+    ks = sorted({int(r["k"]) for r in rows})
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 2.9))
+    note("## E3 씨앗 길이")
+    for m in ("fasta", "blast"):
+        label, color, mk = STYLE[m]
+        label = label.split(" (")[0]
+        for p, ls in ((0.1, "-"), (0.3, "--")):
+            det, tm = [], []
+            for k in ks:
+                rs = [r for r in rows if r["method"] == m and int(r["k"]) == k and float(r["p"]) == p]
+                det.append(sum(int(r["success"]) for r in rs) / len(rs))
+                tm.append(statistics.median(num(r["time_ms"]) for r in rs if r["time_ms"] != ""))
+                note(f"- {m} p={p} k={k}: 검출 {det[-1]:.2f}, 시간 {tm[-1]:.2f}ms, "
+                     f"씨앗 {statistics.median(num(r['seed_hits']) for r in rs):.0f}, "
+                     f"DP칸 {statistics.median(num(r['dp_cells']) for r in rs):.0f}, "
+                     f"작업 {statistics.median(num(r['work']) for r in rs):.0f}")
+            axes[0].plot(ks, det, marker=mk, ls=ls, color=color, label=f"{label}, p = {p}")
+            axes[1].plot(ks, tm, marker=mk, ls=ls, color=color, label=f"{label}, p = {p}")
+    axes[0].set_ylabel("detection rate (50 queries)")
+    axes[0].set_title("Shorter seeds find more ...")
+    axes[1].set_ylabel("time per query, median (ms, log)")
+    axes[1].set_yscale("log")
+    axes[1].set_title("... but cost more")
+    for ax in axes:
+        ax.set_xlabel("seed length k")
+        ax.set_xticks(ks)
+        ax.legend(fontsize=7.5)
+    save(fig, "e3_seed_length")
+    note("")
+
+
 # ---------------------------------------------------------------- 메모리
 def fig_mem():
     rows = load("mem")
@@ -337,7 +373,7 @@ def main():
     ap.add_argument("--figures", default=FIG, help="그래프를 저장할 폴더")
     args = ap.parse_args()
     RES, FIG = args.results, args.figures
-    for fn in (fig_e1, fig_e2, fig_mem):
+    for fn in (fig_e1, fig_e2, fig_e3, fig_mem):
         fn()
     with open(os.path.join(RES, "summary.md"), "w") as f:
         f.write("# 결과 요약 (tools/plot.py가 CSV에서 계산)\n\n" + "\n".join(SUMMARY) + "\n")
