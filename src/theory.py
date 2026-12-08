@@ -29,6 +29,14 @@ def seed_prob(L, k, q):
     return 1.0 - sum(dp)
 
 
+def seed_prob_indel(L, k, p, indel_ratio=0.1):
+    """삽입·삭제까지 고려한 근사. 위치마다 '일치하면서 그 뒤에서 끊기지 않을' 확률을 쓴다.
+
+    삭제와 삽입이 각각 p·ratio로 일어나면 연속 일치가 이어질 확률은 약 (1-p)(1-2·ratio·p).
+    """
+    return seed_prob(L, k, (1 - p) * (1 - 2 * indel_ratio * p))
+
+
 def random_hits(m, n, k):
     """서로 무관한 무작위 DNA 두 개 (길이 m, n) 사이에서 같은 k-mer 쌍의 기대 개수."""
     return max(0, m - k + 1) * max(0, n - k + 1) / 4 ** k
