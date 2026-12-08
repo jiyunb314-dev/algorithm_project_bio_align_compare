@@ -16,7 +16,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from align import DEFAULTS, build_index, run  # noqa: E402
 from harness import Runner, attach_timing, peak_memory, write_csv, write_env  # noqa: E402
-from seqdata import add_repeats, random_dna, rng_for, sample_queries  # noqa: E402
+from seqdata import (add_low_complexity, add_repeats, mutate, random_dna, rng_for,  # noqa: E402
+                     sample_queries)
 
 M = 200
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -121,6 +122,36 @@ def e4_repeats(quick):
     return rows
 
 
+def e4b_low_complexity(quick):
+    """E4b 저복잡도. 질의 가운데 40bp가 (AC)20이고, 참조의 다른 곳에 (AC)n 블록을 늘린다.
+
+    질의마다 참조를 새로 만들어, 질의 자신의 (AC)20 말고는 블록 비율만 바뀌게 했다.
+    마스킹(max_occ=50: 참조에서 50번 넘게 나오는 k-mer는 건너뜀)도 함께 잰다.
+    """
+    fracs = [0.0, 0.3] if quick else [0.0, 0.1, 0.3, 0.5]
+    n = 3000 if quick else 10000
+    nq, tq = (4, 2) if quick else (30, 10)
+    variants = BASE_VARIANTS + [("fasta_mask", "fasta", {"max_occ": 50}),
+                                ("blast_mask", "blast", {"max_occ": 50})]
+    rows = []
+    for f in fracs:
+        for qi in range(nq):
+            rng = rng_for("e4b", f, qi)
+            ref, mask = add_low_complexity(random_dna(n, rng), f, rng)
+            for _ in range(10000):
+                s = rng.randrange(0, n - M + 1)
+                if not any(mask[max(0, s - 50):s + M + 50]):
+                    break
+            ref = ref[:s + 80] + "AC" * 20 + ref[s + 120:]
+            queries = [{"qid": qi, "start": s, "end": s + M, "seq": mutate(ref[s:s + M], 0.1, rng)}]
+            r = Runner(ref, queries, variants)
+            acc = r.accuracy_rows({"exp": "e4b", "n": n, "p": 0.1, "lc_frac": f})
+            timing = r.timing(1, 3) if qi < tq else {}
+            rows += attach_timing(acc, timing)
+        log(f"e4b frac={f} done")
+    return rows
+
+
 def noise_floor(quick):
     """참조와 무관한 무작위 질의의 SW 최고점. 이론 ln(mn)/λ 와 비교한다."""
     ns = [1000, 3000] if quick else [1000, 3000, 10000, 30000, 100000]
@@ -157,7 +188,7 @@ def memory(quick):
 
 EXPERIMENTS = {
     "e1": e1_length, "e2": e2_mutation, "e3": e3_seed_length, "e4": e4_repeats,
-    "noise": noise_floor, "mem": memory,
+    "e4b": e4b_low_complexity, "noise": noise_floor, "mem": memory,
 }
 
 

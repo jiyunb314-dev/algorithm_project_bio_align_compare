@@ -135,6 +135,19 @@ class AllMethodsTest(unittest.TestCase):
                 hit = self._run(method, qd["seq"])
                 self.assertGreaterEqual(overlap_frac(hit, qd["start"], qd["end"]), 0.5, method)
 
+    def test_masking_skips_only_overfrequent_kmers(self):
+        q = self.ref[1000:1200]
+        poly_a = "A" * 500
+        for method in METHODS:
+            k = index_k(method)
+            if not k:
+                continue
+            # 무작위 참조에는 50번 넘게 나오는 k-mer가 없으므로 결과가 그대로여야 한다
+            self.assertEqual(run(method, q, self.ref, index=self.index[k], max_occ=50).score, 200)
+            c = Counter()
+            self.assertIsNone(run(method, "A" * 200, poly_a, counter=c, max_occ=50))
+            self.assertEqual((c.seed_hits, c.masked), (0, c.kmer_lookups))
+
 
 class BlastExtensionTest(unittest.TestCase):
     def test_extension_stops_after_xdrop(self):

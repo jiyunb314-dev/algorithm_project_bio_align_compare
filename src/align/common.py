@@ -25,6 +25,7 @@ class Counter:
     dp_cells: int = 0      # 채운 DP 칸 수 (전체·띠·창 정렬 모두)
     kmer_lookups: int = 0  # 해시 테이블 조회 횟수 (질의의 k-mer 수)
     seed_hits: int = 0     # 조회로 얻은 (질의 위치, 참조 위치) 쌍의 수
+    masked: int = 0        # 너무 흔해서 건너뛴 k-mer 수
     extensions: int = 0    # X-drop 확장 횟수 (BLAST식)
     ext_steps: int = 0     # 확장하며 비교한 염기 수
     candidates: int = 0    # 마지막에 다시 정렬한 후보 구간 수

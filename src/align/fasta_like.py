@@ -12,7 +12,7 @@ from .common import Counter
 from .sw import banded_sw
 
 
-def fasta_align(q, r, index, k, top=5, band=16, counter=None):
+def fasta_align(q, r, index, k, top=5, band=16, max_occ=None, counter=None):
     if counter is None:
         counter = Counter()
     m = len(q)
@@ -22,6 +22,9 @@ def fasta_align(q, r, index, k, top=5, band=16, counter=None):
         counter.kmer_lookups += 1
         pos = index.get(q[i:i + k])
         if not pos:
+            continue
+        if max_occ is not None and len(pos) > max_occ:
+            counter.masked += 1
             continue
         counter.seed_hits += len(pos)
         for j in pos:
